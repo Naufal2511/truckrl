@@ -1,0 +1,103 @@
+import math
+
+import numpy as np
+import pytest
+
+from truckrl.config import EnvConfig
+from truckrl.dp import DPSolver, Grid
+from truckrl.gym_env import OBS_DIM, TruckEnv, encode
+from truckrl.instance import load_alcaraz_route, make_instance
+from truckrl.policies import FixedRestDriver, RandomLegal, RegulationDriver
+from truckrl.sim import DONE, Noise, Simulator, run_episode, sample_noise
+
+
+def sims(rules, n=5):
+    return [Simulator(make_instance(np.random.default_rng(i)), EnvConfig(rules=rules)) for i in range(n)]
+
+
+@pytest.mark.parametrize("rules", ["none", "us", "eu"])
+def test_random_policy_never_breaks_rules_and_terminates(rules):
+    for sim in sims(rules):
+        for k in range(20):
+            rng = np.random.default_rng(k)
+            s, _ = run_episode(sim, RandomLegal(rng), rng)
+            assert s.phase == DONE
+            assert not s.illegal
+            assert 0.0 <= s.max_F <= 1.0
+
+
+@pytest.mark.parametrize("rules", ["us", "eu"])
+def test_regulation_driver_is_legal_and_finishes(rules):
+    for sim in sims(rules):
+        s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(0))
+        assert not s.illegal and not s.truncated
+
+
+def test_us_limits_bind():
+    sim = sims("us", 1)[0]
+    s, ev = run_episode(sim, RegulationDriver(), np.random.default_rng(0), record=True)
+    assert s.drive_hours > 11  # needed at least one 10 h rest
+    assert any(sim.action_name(e[2]) == "REST_10h" for e in ev)
+
+
+def test_step_is_pure_and_deterministic():
+    sim = sims("us", 1)[0]
+    s0 = sim.reset()
+    s1, c1 = sim.step(s0, 2, Noise(z_service=0.3))
+    s2, c2 = sim.step(s0, 2, Noise(z_service=0.3))
+    assert s0.t == sim.inst.departure and s1 == s2 and c1 == c2
+
+
+def test_fatigue_dynamics():
+    sim = sims("none", 1)[0]
+    s = sim.reset()
+    s, _ = sim.step(s, 2, Noise())          # load
+    s_drive, _ = sim.step(s, 0, Noise())
+    assert s_drive.F > s.F
+    s_rest, _ = sim.step(s_drive, sim.rest_action(10.0), Noise())
+    assert s_rest.F == pytest.approx(s_drive.F * math.exp(-0.3 * 10))
+
+
+def test_costs_add_up():
+    sim = sims("none", 1)[0]
+    rng = np.random.default_rng(3)
+    s = sim.reset()
+    total = 0.0
+    while s.phase != DONE:
+        s, c = sim.step(s, FixedRestDriver(8)(sim, s), sample_noise(rng))
+        total += c
+    assert total == pytest.approx(s.cost)
+
+
+def test_alcaraz_routes_load_and_run():
+    try:
+        inst = load_alcaraz_route(1)
+    except FileNotFoundError:
+        pytest.skip("external/mbrl-route not cloned")
+    sim = Simulator(inst, EnvConfig(rules="eu"))
+    s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(0))
+    assert s.phase == DONE and not s.illegal
+
+
+def test_gym_env_masks():
+    env = TruckEnv(EnvConfig(rules="us"), seed=0)
+    obs, _ = env.reset(seed=0)
+    assert obs.shape == (OBS_DIM,)
+    done, steps = False, 0
+    rng = np.random.default_rng(0)
+    while not done:
+        m = env.action_masks()
+        obs, r, done, _, info = env.step(int(rng.choice(np.flatnonzero(m))))
+        assert np.all(np.isfinite(obs))
+        steps += 1
+    assert "cost" in info and steps > 5
+
+
+def test_dp_beats_baselines_on_tiny_instance():
+    inst = make_instance(np.random.default_rng(1), n_deliveries=2)
+    sim = Simulator(inst, EnvConfig(rules="none"))
+    dp = DPSolver(sim, Grid(dt=0.5, dF=0.05))
+    v = dp.solve()
+    for pol in (FixedRestDriver(8), FixedRestDriver(math.inf)):
+        costs = [run_episode(sim, pol, np.random.default_rng(k))[0].cost for k in range(50)]
+        assert v <= np.mean(costs) * 1.02

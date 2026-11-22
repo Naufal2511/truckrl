@@ -1,0 +1,157 @@
+"""Route instances: an ordered sequence of stops with time windows, and between
+each pair of consecutive stops one or more alternative roads. Each road is a
+sequence of segments that end at a rest area (a decision point).
+
+Two sources:
+  * make_instance(): synthetic instances (the 10-20 node networks of the proposal)
+  * load_alcaraz_route(): the 19 real routes shipped with Alcaraz et al. (2022)
+"""
+from __future__ import annotations
+
+import math
+import pickle
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Segment:
+    km: float
+    speed: float          # mean speed, km/h
+    lit: bool             # road lighting
+    risk: float = 1.0     # road-type crash multiplier (rural two-lane > interstate)
+
+
+@dataclass(frozen=True)
+class Road:
+    name: str
+    segments: tuple[Segment, ...]
+
+    @property
+    def km(self) -> float:
+        return sum(s.km for s in self.segments)
+
+    @property
+    def mean_time(self) -> float:
+        return sum(s.km / s.speed for s in self.segments)
+
+
+@dataclass(frozen=True)
+class Stop:
+    name: str
+    tw_open: float        # absolute hours since midnight of day 0
+    tw_close: float
+    service: float        # mean service (loading/unloading) time
+
+
+@dataclass(frozen=True)
+class Instance:
+    stops: tuple[Stop, ...]              # stops[0] is the origin (loading)
+    legs: tuple[tuple[Road, ...], ...]   # legs[i]: roads from stops[i] to stops[i+1]
+    departure: float
+    name: str = "instance"
+
+    @property
+    def n_nodes(self) -> int:
+        """Stops plus intermediate rest areas."""
+        return len(self.stops) + sum(len(r.segments) - 1 for leg in self.legs for r in leg)
+
+
+def _split(km: float, every: float, speed: float, lit_p: float, risk: float,
+           rng: np.random.Generator) -> tuple[Segment, ...]:
+    n = max(1, round(km / every))
+    seg_km = km / n
+    segs = []
+    for i in range(n):
+        urban = i == 0 or i == n - 1          # segments touching a city are lit
+        lit = bool(urban or rng.random() < lit_p)
+        segs.append(Segment(seg_km, speed, lit, risk))
+    return tuple(segs)
+
+
+def make_instance(rng: np.random.Generator, n_deliveries: int = 4,
+                  leg_km: tuple[float, float] = (250.0, 850.0),
+                  alt_roads: bool = True, tw_width: tuple[float, float] = (3.0, 8.0),
+                  slack: tuple[float, float] = (0.0, 6.0), name: str = "synthetic") -> Instance:
+    """Synthetic route. Road 0 is an interstate (longer, lit more often, safer);
+    road 1 is a rural highway (shorter and faster, mostly unlit, riskier).
+
+    Time windows are built around a reference schedule in which the driver uses
+    road 0 at mean speed and follows US HOS rules, plus random slack, so every
+    instance is feasible under US rules on average."""
+    departure = float(rng.uniform(5.0, 9.0))
+    stops = [Stop("origin", departure, math.inf, 1.0)]
+    legs = []
+    for i in range(n_deliveries):
+        L = float(rng.uniform(*leg_km))
+        a = Road("interstate", _split(L, 110.0, 95.0, 0.35, 1.0, rng))
+        roads = [a]
+        if alt_roads:
+            roads.append(Road("rural", _split(L * rng.uniform(0.72, 0.85), 90.0, 85.0, 0.05, 1.6, rng)))
+        legs.append(tuple(roads))
+        stops.append(Stop(f"c{i + 1}", 0.0, 0.0, float(rng.uniform(0.5, 2.0))))
+
+    # reference schedule under US rules on road 0
+    t = departure + stops[0].service
+    drive, window, since_break = 0.0, stops[0].service, 0.0
+    for i, leg in enumerate(legs):
+        remaining = leg[0].mean_time
+        while remaining > 1e-9:
+            can = min(11.0 - drive, 14.0 - window, 8.0 - since_break)
+            if can <= 1e-9:
+                if since_break >= 8.0 - 1e-9 and drive < 11.0 - 1e-9 and window < 14.0 - 1e-9:
+                    t += 0.5; window += 0.5; since_break = 0.0
+                else:
+                    t += 10.0; drive = window = since_break = 0.0
+                continue
+            d = min(can, remaining)
+            t += d; drive += d; window += d; since_break += d; remaining -= d
+        arrive = t + float(rng.uniform(*slack))
+        width = float(rng.uniform(*tw_width))
+        open_ = arrive - float(rng.uniform(0.0, 0.5)) * width
+        s = stops[i + 1]
+        stops[i + 1] = Stop(s.name, open_, open_ + width, s.service)
+        t = max(t, open_) + s.service
+        window += s.service
+    return Instance(tuple(stops), tuple(legs), departure, name)
+
+
+class _NumpyOnlyUnpickler(pickle.Unpickler):
+    """The Alcaraz route files only contain numpy arrays and floats; refuse anything else."""
+    _ALLOWED = {"_reconstruct", "dtype", "ndarray", "scalar"}
+
+    def find_class(self, module, name):
+        if module.startswith("numpy") and name in self._ALLOWED:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(f"blocked {module}.{name}")
+
+
+def load_alcaraz_route(route_id: int, routes_dir: str | Path = "external/mbrl-route/routes",
+                       rng: np.random.Generator | None = None, alt_roads: bool = True,
+                       speed: float = 80.0) -> Instance:
+    """Convert one of the 19 real routes of Alcaraz et al. (2022) into an Instance.
+
+    Their data gives the stop sequence, time windows (absolute hours), mean service
+    times and leg distances. It has no road alternatives or lighting, so those are
+    generated synthetically (seeded)."""
+    rng = rng or np.random.default_rng(route_id)
+    with open(Path(routes_dir) / f"route{route_id}.pickle", "rb") as f:
+        d = _NumpyOnlyUnpickler(f).load()
+    path, tw, s_times, dists, dep = d[0], d[1], d[2], d[3], float(d[4])
+    names = [str(n) for n in d[7]]
+    stops = []
+    for k in range(len(path)):
+        lo, hi = float(tw[k][0]), float(tw[k][1])
+        if k == 0:
+            lo = dep
+        stops.append(Stop(names[k], lo, hi, float(s_times[k])))
+    legs = []
+    for k, km in enumerate(dists):
+        km = float(km)
+        roads = [Road("main", _split(km, 110.0, speed, 0.35, 1.0, rng))]
+        if alt_roads:
+            roads.append(Road("alt", _split(km * rng.uniform(0.8, 0.9), 90.0, speed * 0.92, 0.05, 1.6, rng)))
+        legs.append(tuple(roads))
+    return Instance(tuple(stops), tuple(legs), dep, f"alcaraz-{route_id}")
