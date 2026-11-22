@@ -1,0 +1,399 @@
+<title>Long-Haul Trip Replay</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a driver's logbook — one shared time axis; every driver is a strip on it, the selected one
+   is opened up as a duty-status grid with fatigue and crash-risk tracks underneath. */
+:root {
+  --bg: #f3f5f7; --panel: #ffffff; --fg: #18212b; --muted: #5d6874; --line: #d6dce2; --grid: #e7ebef;
+  --night: rgba(30, 48, 74, 0.09); --window: rgba(31, 122, 98, 0.13); --window-edge: #1f7a62;
+  --drive: #d9822b; --drive-dark: #a85a12; --rest: #3a68ad; --brk: #8db2df; --work: #6f7a86; --wait: #b8c1ca;
+  --crash: #c43a2f; --accent: #1f7a62; --fatigue: #c0562b;
+  --f-head: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11161c; --panel: #182029; --fg: #e5eaef; --muted: #98a3ae; --line: #2c3743; --grid: #222c36;
+  --night: rgba(120, 150, 200, 0.10); --window: rgba(70, 190, 150, 0.14); --window-edge: #4cc29a;
+  --drive: #e8953f; --drive-dark: #f2b36e; --rest: #5b8bd6; --brk: #3f6597; --work: #7d8894; --wait: #4a5662;
+  --crash: #f0665a; --accent: #4cc29a; --fatigue: #ee8656; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #11161c; --panel: #182029; --fg: #e5eaef; --muted: #98a3ae; --line: #2c3743; --grid: #222c36;
+  --night: rgba(120, 150, 200, 0.10); --window: rgba(70, 190, 150, 0.14); --window-edge: #4cc29a;
+  --drive: #e8953f; --drive-dark: #f2b36e; --rest: #5b8bd6; --brk: #3f6597; --work: #7d8894; --wait: #4a5662;
+  --crash: #f0665a; --accent: #4cc29a; --fatigue: #ee8656; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+h1, h2 { font-family: var(--f-head); font-weight: 700; letter-spacing: 0.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.05; }
+h2 { font-size: 1.45rem; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); }
+.eyebrow { font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+header { display: flex; flex-direction: column; gap: 10px; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; font-family: var(--f-mono); font-size: 0.85rem; padding: 6px 12px; border: 0; background: var(--panel); color: var(--fg); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+button:focus-visible, select:focus-visible, .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.routeinfo { font-family: var(--f-mono); font-size: 0.8rem; color: var(--muted); }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: baseline; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+
+.grid3 { display: grid; grid-template-columns: 13rem minmax(0, 1fr) 11.5rem; gap: 0 14px; align-items: center; }
+.rows { display: flex; flex-direction: column; }
+.row { padding: 5px 0; border-top: 1px solid var(--grid); cursor: pointer; border-radius: 4px; }
+.row:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.row[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.rlabel { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; padding-left: 6px; }
+.rlabel b { font-weight: 600; font-size: 0.9rem; }
+.badge { font-family: var(--f-mono); font-size: 0.68rem; color: var(--muted); letter-spacing: 0.04em; }
+.badge.us { color: var(--rest); } .badge.eu { color: var(--accent); }
+.rstats { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 0.74rem; line-height: 1.3; text-align: right; padding-right: 6px;
+  display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
+.rstats .c { font-size: 0.92rem; font-weight: 500; }
+.rstats .m { color: var(--muted); }
+.axis-row { padding-bottom: 2px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { font-family: var(--f-mono); fill: var(--muted); font-size: 10px; }
+.k-drive { fill: var(--drive); } .k-rest { fill: var(--rest); } .k-break { fill: var(--brk); }
+.k-work { fill: var(--work); } .k-wait { fill: var(--wait); }
+.night { fill: var(--night); } .win { fill: var(--window); } .winedge { stroke: var(--window-edge); stroke-width: 1; }
+.gl { stroke: var(--grid); stroke-width: 1; } .gl6 { stroke: var(--line); stroke-width: 1; }
+.duty { fill: none; stroke: var(--fg); stroke-width: 2; stroke-linejoin: round; }
+.fline { fill: none; stroke: var(--fatigue); stroke-width: 2; }
+.farea { fill: var(--fatigue); opacity: 0.14; }
+.hz { fill: var(--crash); opacity: 0.75; }
+.crash { stroke: var(--crash); stroke-width: 2.4; }
+.unlit { fill: var(--drive-dark); }
+
+.detail-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.stat { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; display: flex; flex-direction: column; }
+.stat .v { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 1.15rem; font-weight: 500; }
+.stat .l { font-size: 0.75rem; color: var(--muted); }
+.stat.bad { border-left-color: var(--crash); } .stat.good { border-left-color: var(--accent); }
+.decisions { display: flex; flex-wrap: wrap; gap: 6px; font-family: var(--f-mono); font-size: 0.75rem; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.chip.rest { border-color: var(--rest); } .chip.break { border-color: var(--brk); } .chip.drive { border-color: var(--drive); }
+.chip time { color: var(--muted); margin-right: 5px; }
+.track-label { font-size: 0.78rem; color: var(--muted); padding-left: 6px; line-height: 1.25; }
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+.tablebox { overflow-x: auto; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 500; }
+td.n { font-family: var(--f-mono); text-align: right; }
+th.n { text-align: right; }
+tr.group td { font-family: var(--f-head); font-size: 1.05rem; font-weight: 600; padding-top: 14px; border-bottom: 1px solid var(--line); }
+.bar { display: inline-block; height: 8px; background: var(--crash); opacity: 0.7; border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+tr.hl td:first-child { font-weight: 600; }
+
+.built { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 22px; }
+.built div { display: flex; flex-direction: column; gap: 2px; }
+.built b { font-family: var(--f-head); font-size: 1.08rem; font-weight: 600; }
+.built code { font-family: var(--f-mono); font-size: 0.75rem; color: var(--muted); }
+.built p { font-size: 0.88rem; color: var(--muted); }
+.note { font-size: 0.8rem; color: var(--muted); }
+.err { color: var(--crash); }
+
+@media (max-width: 760px) {
+  .grid3 { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .rstats { text-align: left; flex-direction: row; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-left: 6px; }
+  .grid3 > .spacer { display: none; }
+  .rlabel { flex-direction: row; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">DRL course project · Abubacker &amp; Thasma · basic phase</span>
+    <h1>Long-Haul Trip Replay</h1>
+    <p class="lede">The same delivery route, driven by nine different drivers. Every driver gets the same random draws for traffic speed, service times and crashes, so the differences come from their decisions about when to drive, break, rest and which road to take.</p>
+  </header>
+
+  <div class="controls">
+    <div class="field">
+      <label for="route">Route</label>
+      <select id="route"></select>
+    </div>
+    <div class="field">
+      <label id="seedlbl">Random draw</label>
+      <div class="seg" id="seed" role="group" aria-labelledby="seedlbl"></div>
+    </div>
+    <div class="routeinfo" id="routeinfo"></div>
+  </div>
+
+  <section class="panel" aria-labelledby="h-strips">
+    <div class="panel-head">
+      <h2 id="h-strips">Every driver on one clock</h2>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--drive)"></i>Driving</span>
+        <span><i class="sw" style="background:var(--drive-dark)"></i>Driving, unlit road at night</span>
+        <span><i class="sw" style="background:var(--brk)"></i>Break</span>
+        <span><i class="sw" style="background:var(--rest)"></i>Rest</span>
+        <span><i class="sw" style="background:var(--work)"></i>Loading / unloading</span>
+        <span><i class="sw" style="background:var(--wait)"></i>Waiting for window</span>
+        <span><i class="sw" style="background:var(--window)"></i>Delivery window</span>
+        <span><i class="sw" style="background:var(--night)"></i>Night 20:00–06:00</span>
+      </div>
+    </div>
+    <div class="rows" id="rows"><p class="note">Loading trips…</p></div>
+    <p class="note">Select a driver to open their log below. Cost is time + distance + lateness + expected crash cost, in dollars. “Crashes / 1k” is the expected number of crashes per 1,000 such trips.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-detail">
+    <div class="panel-head">
+      <h2 id="h-detail">Driver log</h2>
+      <span class="badge" id="detail-badge"></span>
+    </div>
+    <div class="detail-stats" id="detail-stats"></div>
+    <div class="rows" id="detail"></div>
+    <div class="decisions" id="decisions"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-results">
+    <div class="panel-head">
+      <h2 id="h-results">Averages over every test trip</h2>
+      <span class="note">8 held-out routes × 40 random draws (rollout: 20), same draws for every driver</span>
+    </div>
+    <p class="note">One trip is one roll of the dice. These averages are what the claims rest on. Lookahead (rollout over PPO) and the DP optimum cut expected crashes by about a third against drivers who use every hour the law allows, while adding about one hour to the trip.</p>
+    <div class="tablebox"><table id="results"></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-built">
+    <h2 id="h-built">What is built</h2>
+    <div class="built">
+      <div><b>Simulator</b><code>truckrl/sim.py</code><p>Event-based trip with random speeds, service times and crashes. Fatigue rises while driving and falls with rest. Crash risk depends on fatigue, night and road lighting.</p></div>
+      <div><b>Rules as masks</b><code>truckrl/rules.py</code><p>US hours-of-service, EU rules, or no limits. Illegal actions are removed rather than penalised; a test confirms that even a random policy stays legal.</p></div>
+      <div><b>Rule-following drivers</b><code>truckrl/policies.py</code><p>Drive as much as the law allows on the fastest road, or rest every H hours.</p></div>
+      <div><b>DP optimum</b><code>truckrl/dp.py</code><p>Exact dynamic programming on a discretised version of the model. This is the reference for how good the other solvers are.</p></div>
+      <div><b>Rollout</b><code>truckrl/rollout.py</code><p>One-step lookahead over a base driver, using the same random draws for every candidate action. It changes the base action only when the improvement is statistically significant.</p></div>
+      <div><b>PPO</b><code>scripts/train_ppo.py</code><p>Masked PPO, warm-started by imitating a rule-following driver. One model per rule set.</p></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const AGG = [{"rules":"none","policy":"dp","cost":2711.2,"acc":2.24,"dur":37.08,"late":0.0},{"rules":"none","policy":"rollout(ppo)","cost":2775.17,"acc":2.5,"dur":37.19,"late":0.0},{"rules":"none","policy":"rollout(fixed8)","cost":2894.71,"acc":2.46,"dur":38.16,"late":0.38},{"rules":"none","policy":"ppo","cost":2911.71,"acc":3.34,"dur":37.07,"late":0.0},{"rules":"none","policy":"bc","cost":3086.64,"acc":3.6,"dur":37.1,"late":0.66},{"rules":"none","policy":"fixed8","cost":3095.73,"acc":3.54,"dur":37.27,"late":0.73},{"rules":"none","policy":"fixed11","cost":3212.88,"acc":4.9,"dur":36.82,"late":0.0},{"rules":"none","policy":"never_rest","cost":3578.57,"acc":6.75,"dur":36.72,"late":0.0},{"rules":"us","policy":"rollout(ppo)","cost":2913.29,"acc":2.65,"dur":38.14,"late":0.42},{"rules":"us","policy":"rollout(us_driver)","cost":2943.34,"acc":2.64,"dur":38.91,"late":0.42},{"rules":"us","policy":"ppo","cost":3047.55,"acc":3.68,"dur":36.95,"late":0.37},{"rules":"us","policy":"us_driver","cost":3111.71,"acc":4.02,"dur":36.84,"late":0.37},{"rules":"eu","policy":"rollout(ppo)","cost":2950.2,"acc":2.47,"dur":38.33,"late":0.85},{"rules":"eu","policy":"rollout(eu_driver)","cost":2961.36,"acc":2.49,"dur":38.47,"late":0.87},{"rules":"eu","policy":"ppo","cost":3044.78,"acc":3.18,"dur":37.27,"late":0.85},{"rules":"eu","policy":"eu_driver","cost":3092.87,"acc":3.22,"dur":37.69,"late":1.0}];
+  const AGG_NAMES = {"dp":"DP optimum","rollout(ppo)":"Rollout over PPO","rollout(fixed8)":"Rollout over rest-every-8 h","ppo":"PPO","bc":"Imitation only (PPO warm start)","fixed8":"Rests every 8 h","fixed11":"Rests every 11 h","never_rest":"Never rests","rollout(us_driver)":"Rollout over US driver","us_driver":"US driver (max legal)","rollout(eu_driver)":"Rollout over EU driver","eu_driver":"EU driver (max legal)"};
+  const RULES = {none: "No limits", us: "US hours of service", eu: "EU rules"};
+  const HL = new Set(["dp", "rollout(ppo)", "ppo"]);
+
+  let DATA = null, inst = 0, seed = "0", sel = "rollout_us";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+  const money = v => "$" + Math.round(v).toLocaleString("en-US");
+  const clock = t => { const d = Math.floor(t / 24) + 1, h = t - 24 * Math.floor(t / 24); const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    const fix = mm === 60 ? [hh + 1, 0] : [hh, mm]; return `D${d} ${String(fix[0] % 24).padStart(2, "0")}:${String(fix[1]).padStart(2, "0")}`; };
+
+  function range() {
+    const I = DATA.instances[inst], runs = I.runs[seed];
+    let t1 = 0;
+    for (const k in runs) { const b = runs[k].blocks; if (b.length) t1 = Math.max(t1, b[b.length - 1].t1); }
+    for (const s of I.stops) if (s.close) t1 = Math.max(t1, s.close);
+    return [Math.floor(I.departure), Math.ceil(t1 + 0.5)];
+  }
+
+  function chartWidth() {
+    const probe = document.querySelector("#rows .chart");
+    return Math.max(220, probe ? probe.clientWidth : 600);
+  }
+
+  function nightRects(T0, T1, x, h) {
+    let out = "";
+    for (let d = Math.floor(T0 / 24) - 1; d * 24 < T1; d++) {
+      const a = Math.max(T0, d * 24 + 20), b = Math.min(T1, d * 24 + 30);
+      if (b > a) out += `<rect class="night" x="${x(a)}" y="0" width="${x(b) - x(a)}" height="${h}"/>`;
+    }
+    return out;
+  }
+  function windowRects(I, x, h, edges) {
+    let out = "";
+    I.stops.forEach((s, i) => { if (i === 0 || !s.close) return;
+      out += `<rect class="win" x="${x(s.open)}" y="0" width="${Math.max(1, x(s.close) - x(s.open))}" height="${h}"/>`;
+      if (edges) out += `<line class="winedge" x1="${x(s.close)}" x2="${x(s.close)}" y1="0" y2="${h}"/>`; });
+    return out;
+  }
+
+  function strip(run, I, T0, T1, W) {
+    const H = 26, x = t => ((t - T0) / (T1 - T0) * W).toFixed(2);
+    let g = nightRects(T0, T1, x, H) + windowRects(I, x, H, true);
+    for (const b of run.blocks) {
+      const w = Math.max(0.6, x(b.t1) - x(b.t0));
+      const h0 = b.t0 - 24 * Math.floor(b.t0 / 24), night = h0 >= 20 || h0 < 6;
+      const cls = b.k === "drive" && b.lit === false && night ? "unlit" : "k-" + b.k;
+      g += `<rect class="${cls}" x="${x(b.t0)}" y="5" width="${w}" height="${H - 10}"><title>${b.k} ${clock(b.t0)}–${clock(b.t1)}</title></rect>`;
+    }
+    for (const c of run.crashes) g += `<line class="crash" x1="${x(c) - 5}" x2="${+x(c) + 5}" y1="3" y2="${H - 3}"/><line class="crash" x1="${x(c) - 5}" x2="${+x(c) + 5}" y1="${H - 3}" y2="3"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="timeline">${g}</svg>`;
+  }
+
+  function axis(T0, T1, W, I) {
+    const H = 30, x = t => ((t - T0) / (T1 - T0) * W).toFixed(2);
+    let g = "";
+    const step = (T1 - T0) / 6 > 10 ? 12 : 6;
+    for (let t = Math.ceil(T0 / step) * step; t <= T1; t += step) {
+      const lbl = t % 24 === 0 ? `Day ${t / 24 + 1}` : `${String(t % 24).padStart(2, "0")}:00`;
+      g += `<line class="${t % 24 === 0 ? "gl6" : "gl"}" x1="${x(t)}" x2="${x(t)}" y1="18" y2="${H}"/>`;
+      if (x(t) > 14 && x(t) < W - 20) g += `<text x="${x(t)}" y="12" text-anchor="middle">${lbl}</text>`;
+    }
+    I.stops.forEach((s, i) => { if (i === 0 || !s.close) return;
+      g += `<rect class="win" x="${x(s.open)}" y="18" width="${Math.max(1, x(s.close) - x(s.open))}" height="12"/>`;
+      g += `<text x="${(+x(s.open) + +x(s.close)) / 2}" y="28" text-anchor="middle" style="fill:var(--window-edge)">${esc(s.name)}</text>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${g}</svg>`;
+  }
+
+  function renderRows() {
+    const I = DATA.instances[inst], runs = I.runs[seed], [T0, T1] = range();
+    const W = chartWidth();
+    let html = `<div class="grid3 axis-row"><div class="spacer"></div><div class="chart">${axis(T0, T1, W, I)}</div><div class="spacer"></div></div>`;
+    for (const p of DATA.policies) {
+      const r = runs[p.key]; if (!r) continue;
+      const s = r.summary;
+      html += `<div class="row grid3" role="option" tabindex="0" data-key="${p.key}" aria-selected="${p.key === sel}">
+        <div class="rlabel"><b>${esc(p.label)}</b><span class="badge ${p.rules}">${RULES[p.rules]}</span></div>
+        <div class="chart">${strip(r, I, T0, T1, W)}</div>
+        <div class="rstats"><span class="c">${money(s.cost)}</span><span class="m">${(s.exp_acc * 1000).toFixed(1)} crashes/1k · ${s.late_hours > 0 ? s.late_hours.toFixed(1) + " h late" : "on time"}</span></div>
+      </div>`;
+    }
+    $("rows").innerHTML = html;
+    $("rows").setAttribute("role", "listbox");
+    for (const el of document.querySelectorAll("#rows .row")) {
+      const pick = () => { sel = el.dataset.key; render(); };
+      el.addEventListener("click", pick);
+      el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    }
+  }
+
+  function renderDetail() {
+    const I = DATA.instances[inst], runs = I.runs[seed], r = runs[sel], p = DATA.policies.find(q => q.key === sel);
+    if (!r) { $("detail").innerHTML = ""; return; }
+    const [T0, T1] = range(), W = chartWidth(), x = t => ((t - T0) / (T1 - T0) * W);
+    $("h-detail").textContent = "Driver log: " + p.label;
+    $("detail-badge").textContent = RULES[p.rules];
+    const s = r.summary;
+    const worst = Math.max(...Object.values(runs).map(q => q.summary.exp_acc));
+    $("detail-stats").innerHTML = [
+      ["Trip cost", money(s.cost), ""],
+      ["Time + distance", money(s.time + s.km), ""],
+      ["Lateness cost", money(s.late), s.late > 0 ? "bad" : "good"],
+      ["Expected crash cost", money(s.acc), s.exp_acc >= worst * 0.95 ? "bad" : ""],
+      ["Trip length", s.duration.toFixed(1) + " h", ""],
+      ["Driving at night", s.night_h.toFixed(1) + " h", ""],
+      ["Peak fatigue", s.max_F.toFixed(2), s.max_F > 0.75 ? "bad" : ""],
+    ].map(([l, v, c]) => `<div class="stat ${c}"><span class="v">${v}</span><span class="l">${l}</span></div>`).join("");
+
+    // duty-status grid, the four rows of a US driver's log
+    const rowsY = {off: 0, sb: 1, dr: 2, on: 3}, RH = 20, GH = RH * 4;
+    const dutyOf = b => b.k === "drive" ? "dr" : b.k === "rest" ? (b.t1 - b.t0 >= 7.9 ? "sb" : "off") : b.k === "break" ? "off" : "on";
+    let g = nightRects(T0, T1, t => x(t).toFixed(2), GH);
+    for (let t = Math.ceil(T0); t <= T1; t++) g += `<line class="${t % 6 === 0 ? "gl6" : "gl"}" x1="${x(t)}" x2="${x(t)}" y1="0" y2="${GH}"/>`;
+    for (let i = 0; i <= 4; i++) g += `<line class="gl6" x1="0" x2="${W}" y1="${i * RH}" y2="${i * RH}"/>`;
+    let d = "", prevY = null;
+    for (const b of r.blocks) {
+      const y = rowsY[dutyOf(b)] * RH + RH / 2;
+      d += prevY === null ? `M${x(b.t0)},${y}` : `L${x(b.t0)},${prevY}L${x(b.t0)},${y}`;
+      d += `L${x(b.t1)},${y}`; prevY = y;
+    }
+    g += `<path class="duty" d="${d}"/>`;
+    for (const c of r.crashes) g += `<line class="crash" x1="${x(c)}" x2="${x(c)}" y1="0" y2="${GH}"/>`;
+    const duty = `<svg viewBox="0 0 ${W} ${GH}" height="${GH}" role="img" aria-label="duty status log">${g}</svg>`;
+
+    // fatigue
+    const FH = 90, fy = f => (FH - 4 - f * (FH - 8)).toFixed(2);
+    let fg = nightRects(T0, T1, t => x(t).toFixed(2), FH);
+    for (const v of [0.25, 0.5, 0.75]) fg += `<line class="gl" x1="0" x2="${W}" y1="${fy(v)}" y2="${fy(v)}"/><text x="2" y="${+fy(v) - 2}">${v}</text>`;
+    const pts = r.F.map(([t, f]) => `${x(t).toFixed(1)},${fy(f)}`);
+    fg += `<path class="farea" d="M${x(r.F[0][0]).toFixed(1)},${fy(0)}L${pts.join("L")}L${x(r.F[r.F.length - 1][0]).toFixed(1)},${fy(0)}Z"/>`;
+    fg += `<path class="fline" d="M${pts.join("L")}"/>`;
+    const fat = `<svg viewBox="0 0 ${W} ${FH}" height="${FH}" role="img" aria-label="fatigue over the trip">${fg}</svg>`;
+
+    // crash hazard per driving hour, common scale across drivers on this trip
+    const HH = 70;
+    let maxRate = 0;
+    for (const q of Object.values(runs)) for (const b of q.blocks) if (b.k === "drive" && b.t1 > b.t0 + 1e-3) maxRate = Math.max(maxRate, b.p / (b.t1 - b.t0));
+    let hg = nightRects(T0, T1, t => x(t).toFixed(2), HH);
+    for (const b of r.blocks) if (b.k === "drive" && b.t1 > b.t0 + 1e-3) {
+      const rate = b.p / (b.t1 - b.t0), h = rate / maxRate * (HH - 6);
+      hg += `<rect class="hz" x="${x(b.t0)}" y="${HH - h}" width="${Math.max(0.8, x(b.t1) - x(b.t0) - 0.5)}" height="${h}"><title>${(rate * 1e4).toFixed(2)} crashes per 10,000 driving hours</title></rect>`;
+    }
+    hg += `<line class="gl6" x1="0" x2="${W}" y1="${HH}" y2="${HH}"/><text x="2" y="10">${(maxRate * 1e4).toFixed(1)} per 10k h</text>`;
+    const haz = `<svg viewBox="0 0 ${W} ${HH}" height="${HH}" role="img" aria-label="crash risk while driving">${hg}</svg>`;
+
+    $("detail").innerHTML =
+      `<div class="grid3 axis-row"><div class="spacer"></div><div class="chart">${axis(T0, T1, W, I)}</div><div class="spacer"></div></div>
+       <div class="grid3"><div class="track-label">Duty status<br>Off duty · Sleeper · Driving · On duty</div><div class="chart">${duty}</div><div class="spacer"></div></div>
+       <div class="grid3" style="margin-top:10px"><div class="track-label">Fatigue F (0 = fresh, 1 = exhausted)</div><div class="chart">${fat}</div><div class="spacer"></div></div>
+       <div class="grid3" style="margin-top:10px"><div class="track-label">Crash risk per driving hour (same scale for all drivers)</div><div class="chart">${haz}</div><div class="spacer"></div></div>`;
+
+    // decisions, with consecutive "keep driving" collapsed
+    const out = []; let run = 0, runStart = null;
+    const flush = () => { if (run) out.push(`<span class="chip drive"><time>${clock(runStart)}</time>drive${run > 1 ? " ×" + run + " legs" : ""}</span>`); run = 0; };
+    for (const dcs of r.decisions) {
+      if (dcs.a === "DRIVE_0") { if (!run) runStart = dcs.t; run++; continue; }
+      flush();
+      const kind = dcs.a.startsWith("REST") ? "rest" : dcs.a === "BREAK" ? "break" : dcs.a.startsWith("DRIVE") ? "drive" : "";
+      const name = dcs.a === "DRIVE_1" ? "take rural road" : dcs.a === "SERVE" ? "serve stop" : dcs.a === "BREAK" ? "break" : "rest " + dcs.a.slice(5);
+      out.push(`<span class="chip ${kind}"><time>${clock(dcs.t)}</time>${name}</span>`);
+    }
+    flush();
+    $("decisions").innerHTML = out.join("");
+  }
+
+  function renderResults() {
+    const maxAcc = Math.max(...AGG.map(a => a.acc));
+    let h = `<thead><tr><th>Driver</th><th class="n">Mean cost</th><th>Expected crashes per 1,000 trips</th><th class="n">Trip length</th><th class="n">Hours late</th></tr></thead><tbody>`;
+    for (const rules of ["none", "us", "eu"]) {
+      h += `<tr class="group"><td colspan="5">${RULES[rules]}</td></tr>`;
+      for (const a of AGG.filter(a => a.rules === rules)) {
+        h += `<tr class="${HL.has(a.policy) ? "hl" : ""}"><td>${esc(AGG_NAMES[a.policy] || a.policy)}</td><td class="n">${money(a.cost)}</td>
+          <td><span class="bar" style="width:${(a.acc / maxAcc * 110).toFixed(0)}px"></span><span style="font-family:var(--f-mono)">${a.acc.toFixed(2)}</span></td>
+          <td class="n">${a.dur.toFixed(1)} h</td><td class="n">${a.late.toFixed(2)}</td></tr>`;
+      }
+    }
+    $("results").innerHTML = h + "</tbody>";
+  }
+
+  function renderControls() {
+    const I = DATA.instances[inst];
+    const km = I.legs.reduce((s, l) => s + l[0].km, 0);
+    $("routeinfo").textContent = `${I.stops.length - 1} deliveries · ${Math.round(km).toLocaleString("en-US")} km by interstate · departs ${clock(I.departure)}`;
+    $("seed").innerHTML = Object.keys(I.runs).map(k => `<button type="button" aria-pressed="${k === seed}" data-seed="${k}">${+k + 1}</button>`).join("");
+    for (const b of document.querySelectorAll("#seed button")) b.addEventListener("click", () => { seed = b.dataset.seed; render(); });
+  }
+
+  function render() { renderControls(); renderRows(); renderDetail(); }
+
+  function boot(data) {
+    DATA = data;
+    $("route").innerHTML = data.instances.map((I, i) => `<option value="${i}">Route ${String.fromCharCode(65 + i)}</option>`).join("");
+    $("route").addEventListener("change", e => { inst = +e.target.value; render(); });
+    renderResults();
+    render();
+    let tm = null;
+    window.addEventListener("resize", () => { clearTimeout(tm); tm = setTimeout(() => { renderRows(); renderDetail(); }, 120); });
+  }
+
+  renderResults();
+  fetch("traces.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(boot)
+    .catch(e => { $("rows").innerHTML = `<p class="err">Could not load the trip data (traces.json): ${esc(e.message)}. Re-run scripts/export_traces.py and publish again.</p>`; });
+})();
+</script>

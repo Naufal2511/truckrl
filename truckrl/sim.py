@@ -108,6 +108,7 @@ class Simulator:
         self.rest_hours = tuple(config.rest_hours)
         self.n_actions = REST0 + len(self.rest_hours)
         self.max_roads = 2
+        self.recorder: list | None = None   # set to [] to log activity blocks (used by export_traces)
         # truncate a day after the last window closes (or after cfg.max_hours if all windows are open)
         closes = [st.tw_close for st in instance.stops if math.isfinite(st.tw_close)]
         self.horizon = min(config.max_hours, (max(closes) - instance.departure + 24.0) if closes else config.max_hours)
@@ -217,8 +218,13 @@ class Simulator:
         fp = self.cfg.fatigue
         c = self.cfg.costs
         hz = 0.0
+        t0, F0 = s.t, s.F
+        pts = [] if self.recorder is not None else None
         if kind in (K_BREAK, K_REST):
-            s.F *= math.exp(-(fp.b_break if kind == K_BREAK else fp.b_rest) * dt)
+            b = fp.b_break if kind == K_BREAK else fp.b_rest
+            if pts is not None:
+                pts.extend((t0 + dt * i / 8, F0 * math.exp(-b * dt * i / 8)) for i in range(1, 9))
+            s.F *= math.exp(-b * dt)
             s.t += dt
         else:
             a = fp.a_drive if kind == K_DRIVE else fp.a_work if kind == K_WORK else fp.a_idle
@@ -239,10 +245,16 @@ class Simulator:
                 s.F = s.F + (1.0 - s.F) * (1.0 - math.exp(-a_eff * d))
                 s.t += d
                 remaining -= d
+                if pts is not None:
+                    pts.append((s.t, s.F))
             if s.F > s.max_F:
                 s.max_F = s.F
         self._clocks(s, dt, kind)
         s.cost_time += c.time_per_hour * dt
+        if pts is not None:
+            self.recorder.append(dict(t0=t0, t1=s.t, kind=kind, F0=F0, F1=s.F, hz=hz, pts=pts,
+                                      lit=None if seg is None else seg.lit,
+                                      risk=None if seg is None else seg.risk))
         return hz
 
     def _qualify_rest(self, s: State) -> None:
