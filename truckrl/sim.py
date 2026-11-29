@@ -177,7 +177,13 @@ class Simulator:
             else:
                 acts.append(DRIVE0)
         acts.append(BREAK)
-        acts.extend(range(REST0, self.n_actions))
+        r = self.rules
+        for a in range(REST0, self.n_actions):
+            h = self.rest_hours[a - REST0]
+            if (self.cfg.mask_dead_rest and r.reduced_rest is not None and s.red_left <= 0
+                    and r.reduced_rest - 1e-6 <= h < r.min_rest - 1e-6):
+                continue
+            acts.append(a)
         return acts
 
     def legal_mask(self, s: State) -> np.ndarray:

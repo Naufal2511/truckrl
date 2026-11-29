@@ -28,9 +28,9 @@ from truckrl.sim import Simulator  # noqa: E402
 
 
 def job(args):
-    rules, source, route, runs, rollout_runs, n_sims, do_rollout, do_rollout_ppo, ppo_tag, seeds = args
+    rules, source, route, runs, rollout_runs, n_sims, do_rollout, do_rollout_ppo, ppo_tag, seeds, mask_dead_rest = args
     inst = us_route_instance(route) if source == "us" else load_alcaraz_route(route["id"])
-    sim = Simulator(inst, EnvConfig(rules=rules))
+    sim = Simulator(inst, EnvConfig(rules=rules, mask_dead_rest=mask_dead_rest))
     seed = 777 + route["id"]
 
     def ev(make, name, n=runs):
@@ -73,11 +73,12 @@ def main():
     p.add_argument("--n-sims", type=int, default=16)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--ppo-tag", default="", help='e.g. "_mixed" for models from train_ppo.py --instances mixed')
+    p.add_argument("--mask-dead-rest", action="store_true", help="EU: hide 9-10 h rests that can no longer qualify as daily rest")
     p.add_argument("--seeds", default="0", help="PPO training seeds to evaluate, e.g. 0,1,2")
     a = p.parse_args()
     seeds = [int(k) for k in a.seeds.split(",")]
     routes = load_us_routes(split=None if a.split == "all" else a.split) if a.source == "us" else [dict(id=i) for i in range(19)]
-    jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo, a.ppo_tag, seeds)
+    jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo, a.ppo_tag, seeds, a.mask_dead_rest)
             for rules in a.rules.split(",") for r in routes]
     with ProcessPoolExecutor(a.workers) as ex:
         df = pd.concat(ex.map(job, jobs))
@@ -87,6 +88,8 @@ def main():
         out = out.replace("_eval", "_" + a.rules.replace(",", "-") + "_eval")
     if a.ppo_tag:
         out = out.replace("_eval", a.ppo_tag + "_eval")
+    if a.mask_dead_rest:
+        out = out.replace("_eval", "_maskrest_eval")
     df.to_csv(out, index=False)
     cols = ["cost", "cost_se", "duration", "late_hours", "exp_accidents", "mean_F_driving", "truncated", "illegal"]
     print(f"{len(routes)} {a.source} routes x {a.runs} seeds -> {out}")

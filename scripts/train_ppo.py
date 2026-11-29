@@ -114,10 +114,12 @@ def main():
     p.add_argument("--bc-epochs", type=int, default=30)
     p.add_argument("--bc-eps", type=float, default=0.15)
     p.add_argument("--out", default="results/models")
+    p.add_argument("--mask-dead-rest", action="store_true", help="EU: hide 9-10 h rests that can no longer qualify as daily rest")
+    p.add_argument("--tag", default=None, help="model name suffix (default: _mixed for --instances mixed)")
     a = p.parse_args()
 
     torch.manual_seed(a.seed)
-    cfg = EnvConfig(rules=a.rules, accident=accident_preset(a.accident))
+    cfg = EnvConfig(rules=a.rules, accident=accident_preset(a.accident), mask_dead_rest=a.mask_dead_rest)
     if a.instances == "mixed":
         mix = parse_mix(a.mix)
         instance_fn = mixed_instance_fn(mix)
@@ -130,7 +132,8 @@ def main():
                         policy_kwargs=dict(net_arch=[128, 128]), verbose=1, device="cpu")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    tag = f"{a.rules}_{a.accident}{'_mixed' if a.instances == 'mixed' else ''}_s{a.seed}"
+    suffix = a.tag if a.tag is not None else ("_mixed" if a.instances == "mixed" else "")
+    tag = f"{a.rules}_{a.accident}{suffix}_s{a.seed}"
 
     if a.bc_episodes > 0:
         print(f"collecting {a.bc_episodes} demonstration episodes ...")

@@ -86,6 +86,9 @@ class EnvConfig:
     night_end: float = 6.0
     substep: float = 0.25           # integration step for fatigue / hazard
     max_hours: float = 24.0 * 9     # truncate runaway episodes
+    # hide a rest that is as long as a reduced daily rest but cannot count as one (EU: a 9 or 10 h rest
+    # after the three reduced rests are used up). Off by default so earlier results reproduce.
+    mask_dead_rest: bool = False
 
     def with_(self, **kw) -> "EnvConfig":
         return replace(self, **kw)

@@ -177,3 +177,19 @@ def test_sequencing_instance_orders_run_and_share_legs():
         sim = Simulator(b, EnvConfig(rules=rules))
         s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(0))
         assert s.phase == DONE and not s.illegal and s.stop == 5
+
+
+def test_mask_dead_rest_hides_only_nonqualifying_9_and_10h_rests():
+    from truckrl.sim import REST0
+    inst = make_instance(np.random.default_rng(0), n_deliveries=2)
+    on = Simulator(inst, EnvConfig(rules="eu", mask_dead_rest=True))
+    off = Simulator(inst, EnvConfig(rules="eu"))
+    s = on.reset()
+    r9 = REST0 + on.rest_hours.index(9.0)
+    assert r9 in on.legal_actions(s)              # reduced rests still available
+    s.red_left = 0
+    assert r9 not in on.legal_actions(s) and r9 in off.legal_actions(s)
+    r10 = REST0 + on.rest_hours.index(10.0)
+    assert set(off.legal_actions(s)) - set(on.legal_actions(s)) == {r9, r10}
+    us = Simulator(inst, EnvConfig(rules="us", mask_dead_rest=True))
+    assert us.legal_actions(us.reset()) == Simulator(inst, EnvConfig(rules="us")).legal_actions(us.reset())
