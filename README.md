@@ -11,7 +11,7 @@ event-based decision structure, its noise model and its 19 real routes.
 truckrl/
   config.py      all parameters (fatigue, accident-model family, costs, noise)
   rules.py       US / EU / none rule sets, enforced as action masks
-  instance.py    synthetic route generator + loader for the Alcaraz routes
+  instance.py    synthetic route generator + loaders for the Alcaraz routes and the US routes
   sim.py         event-based stochastic simulator (pure step function)
   policies.py    regulation-following driver, fixed "rest every H hours" driver, random
   rollout.py     one-step Monte Carlo rollout with common random numbers
@@ -21,6 +21,9 @@ truckrl/
 scripts/
   train_ppo.py        behaviour-cloning warm start + MaskablePPO, one model per rule set
   run_experiments.py  E1 (fixed rest rules sanity check), E2 (solver comparison)
+  build_us_routes.py  US route instances from FAF5 lanes, OSRM roads and NTAD rest areas
+  eval_us_routes.py   baselines and PPO on the US test routes
+data/us_routes.json   the built US routes (committed; raw downloads in data/raw/ are not)
 tests/test_sim.py     legality, fatigue dynamics, cost accounting, DP sanity
 ```
 
@@ -33,7 +36,15 @@ git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-r
 .venv/bin/python -m pytest -q tests
 for r in none us eu; do .venv/bin/python scripts/train_ppo.py --rules $r --steps 400000; done
 .venv/bin/python scripts/run_experiments.py            # --quick for a smoke test
+.venv/bin/python scripts/eval_us_routes.py --source alcaraz --rollout   # the 19 real (Spain) routes
+.venv/bin/python scripts/eval_us_routes.py --split all --rollout        # the 60 US routes
+.venv/bin/python scripts/paired.py results/alcaraz_eval.csv             # paired % differences
 ```
+
+Rebuilding the US routes (optional, `data/us_routes.json` is committed) needs the raw downloads in `data/raw/`
+(FAF5.7.1 2018–2024 flows, `FAF5_metadata.xlsx` and `2017_CFS_Metro_Areas_with_FAF.zip` from
+https://faf.ornl.gov/faf5/, and the NTAD Truck Stop Parking layer as GeoJSON), plus `pip install openpyxl pyshp`.
+Then `python scripts/build_us_routes.py --n 60` (about 10 minutes: OSRM requests are cached and rate-limited).
 
 Everything runs on a laptop CPU. On Colab, the same commands work after `pip install`.
 
@@ -81,8 +92,10 @@ needed for two other things, **instances** and **calibration**:
 |---|---|---|
 | Real stop sequences, time windows, service times | 19 routes from Alcaraz et al. (`external/mbrl-route/routes`) | loader in `instance.py` (alt roads and lighting are synthetic) |
 | Small controlled networks (proposal §7) | `make_instance()` synthetic generator | in use |
-| US road geometry, road class, **lighting (`lit=*` tag)**, speed limits | OpenStreetMap via `osmnx` | next step |
-| Truck volumes on US freight corridors | FHWA Freight Analysis Framework (FAF5) network | next step |
+| **US lanes** (which origin–destination pairs trucks run, how much) | FAF5.7.1 truck flows, 2024 tons ([ORNL mirror](https://faf.ornl.gov/faf5/)) | in `data/us_routes.json` |
+| **US roads**: distances, travel times, interstate vs other, a real alternative road per leg | OSRM on OpenStreetMap (public demo server, cached) | in `data/us_routes.json` |
+| **US decision points** (where a truck can stop) | NTAD Truck Stop Parking (FHWA 2019, 1,915 public rest areas) | in `data/us_routes.json`; gaps > 160 km get assumed private truck stops |
+| Lighting (`lit=*` tag), speed limits | OpenStreetMap via `osmnx` / Overpass | next step (lighting on US routes is still synthetic) |
 | Night × lighting crash multipliers | NHTSA FARS (`LGT_COND`: daylight / dark-lighted / dark-not-lighted), large-truck subset | for calibration |
 | Crash risk by hours driven | Jovanis et al. 2011; Hanowski et al. 2008 (relative risk only) | sets κ and the model family |
 | Hourly traffic profile | FHWA TMAS / Traffic Volume Trends | shape hard-coded in `sim.py` |
@@ -138,3 +151,42 @@ What these results show:
     and is run for phase 1 only.
   - Instances are synthetic; the default magnitudes are not calibrated yet.
   - Only one PPO seed has been trained.
+
+## Results on real routes (policies trained on synthetic instances only)
+
+`scripts/eval_us_routes.py`, 20 paired noise seeds per route (rollout: 16 simulations per action, gated).
+Differences are paired against the rule-based driver of the same rule set, with 95% CIs.
+
+**The 19 Alcaraz routes (Spain):** 4–6k km, 5–10 stops, 50–77 h of driving per trip.
+Before this run the simulator truncated these trips a day after the last time window, which cut off their
+open-window return legs; the horizon now adds twice the driving time left after that stop.
+
+| rules | policy | cost | vs. driver | late h | exp. crashes / 1000 trips |
+|---|---|---|---|---|---|
+| EU | rollout(EU driver) | 11204 | −11.1% ± 0.8 | 1.3 | 9.0 |
+| EU | EU driver | 12598 | — | 5.0 | 14.7 |
+| EU | PPO | 12809 | +1.7% ± 0.6 | 7.2 | 13.9 |
+| US | rollout(US driver) | 11094 | −13.2% ± 0.8 | 2.2 | 10.0 |
+| US | US driver | 12777 | — | 4.5 | 18.2 |
+| US | PPO | 19172 | +50.0% ± 3.4 (all trips time out) | 22.6 | 10.6 |
+
+**The 60 US routes** (`data/us_routes.json`): median 1,773 km and 24 h of driving, mostly 3 deliveries.
+
+| rules | policy | cost | vs. driver | late h | exp. crashes / 1000 trips |
+|---|---|---|---|---|---|
+| EU | rollout(EU driver) | 5507 | −4.0% ± 0.7 | 3.7 | 4.5 |
+| EU | EU driver | 5738 | — | 3.9 | 5.4 |
+| EU | PPO | 7933 | +38.3% ± 3.0 (16% time out) | 12.3 | 6.0 |
+| US | rollout(US driver) | 5005 | −2.6% ± 0.4 | 1.1 | 4.7 |
+| US | US driver | 5140 | — | 0.9 | 5.9 |
+| US | PPO | 7998 | +55.6% ± 3.4 (17% time out) | 13.4 | 6.1 |
+| none | fixed 8 h | 5579 | — | 2.2 | 6.3 |
+| none | PPO | 6208 | +11.3% ± 1.1 | 4.8 | 7.1 |
+
+What these show:
+- **Online rollout transfers; offline PPO does not.** Rollout needs only the simulator and a base policy, so it
+  improves on the rule-based driver on every real route set, again mainly by cutting crash risk.
+- **PPO trained on 3-delivery synthetic trips breaks on longer or different trips.** It is slightly worse than
+  the EU driver on the Alcaraz routes and much worse elsewhere, often timing out (it learned to rest too
+  much on states it never saw). Next step: train on the US training split (48 routes) and on longer trips.
+- US time windows are built around a US-rules schedule, which is why the EU driver is late more often there.

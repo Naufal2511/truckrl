@@ -8,6 +8,7 @@ Two sources:
 """
 from __future__ import annotations
 
+import json
 import math
 import pickle
 from dataclasses import dataclass, field
@@ -92,8 +93,16 @@ def make_instance(rng: np.random.Generator, n_deliveries: int = 4,
             roads.append(Road("rural", _split(L * rng.uniform(0.72, 0.85), 90.0, 85.0, 0.05, 1.6, rng)))
         legs.append(tuple(roads))
         stops.append(Stop(f"c{i + 1}", 0.0, 0.0, float(rng.uniform(0.5, 2.0))))
+    stops = _reference_windows(stops, legs, departure, rng, tw_width, slack)
+    return Instance(tuple(stops), tuple(legs), departure, name)
 
-    # reference schedule under US rules on road 0
+
+def _reference_windows(stops: list[Stop], legs: list[tuple[Road, ...]], departure: float,
+                       rng: np.random.Generator, tw_width: tuple[float, float],
+                       slack: tuple[float, float]) -> list[Stop]:
+    """Time windows around a reference schedule: road 0 at mean speed under US HOS
+    rules, plus random slack, so the instance is feasible under US rules on average."""
+    stops = list(stops)
     t = departure + stops[0].service
     drive, window, since_break = 0.0, stops[0].service, 0.0
     for i, leg in enumerate(legs):
@@ -115,7 +124,37 @@ def make_instance(rng: np.random.Generator, n_deliveries: int = 4,
         stops[i + 1] = Stop(s.name, open_, open_ + width, s.service)
         t = max(t, open_) + s.service
         window += s.service
-    return Instance(tuple(stops), tuple(legs), departure, name)
+    return stops
+
+
+US_ROUTES = Path(__file__).resolve().parents[1] / "data" / "us_routes.json"
+
+
+def load_us_routes(path: str | Path = US_ROUTES, split: str | None = None) -> list[dict]:
+    """Raw US routes built by scripts/build_us_routes.py (FAF5 lanes, OSRM roads, NTAD rest areas).
+    `split` = "train" / "test" / None (all)."""
+    routes = json.loads(Path(path).read_text())["routes"]
+    return [r for r in routes if split is None or r["split"] == split]
+
+
+def us_route_instance(route: dict, rng: np.random.Generator | None = None, alt_roads: bool = True,
+                      tw_width: tuple[float, float] = (3.0, 8.0),
+                      slack: tuple[float, float] = (0.0, 6.0)) -> Instance:
+    """Turn one US route into an Instance. Geography is fixed by the route; departure,
+    service times and time windows are sampled as in make_instance() (seeded by the
+    route id unless `rng` is given)."""
+    rng = rng or np.random.default_rng(route["id"])
+    departure = float(rng.uniform(5.0, 9.0))
+    st = route["stops"]
+    stops = [Stop(st[0]["name"], departure, math.inf, 1.0)]
+    stops += [Stop(s["name"], 0.0, 0.0, float(rng.uniform(0.5, 2.0))) for s in st[1:]]
+    legs = []
+    for leg in route["legs"]:
+        roads = leg if alt_roads else leg[:1]
+        legs.append(tuple(Road(r["name"], tuple(Segment(s["km"], s["speed"], s["lit"], s["risk"])
+                                                for s in r["segments"])) for r in roads))
+    stops = _reference_windows(stops, legs, departure, rng, tw_width, slack)
+    return Instance(tuple(stops), tuple(legs), departure, route["name"])
 
 
 class _NumpyOnlyUnpickler(pickle.Unpickler):

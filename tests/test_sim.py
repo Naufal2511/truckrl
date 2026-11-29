@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from truckrl.config import EnvConfig
 from truckrl.dp import DPSolver, Grid
 from truckrl.gym_env import OBS_DIM, TruckEnv, encode
-from truckrl.instance import load_alcaraz_route, make_instance
+from truckrl.instance import load_alcaraz_route, load_us_routes, make_instance, us_route_instance
 from truckrl.policies import FixedRestDriver, RandomLegal, RegulationDriver
 from truckrl.sim import DONE, Noise, Simulator, run_episode, sample_noise
 
@@ -101,3 +102,28 @@ def test_dp_beats_baselines_on_tiny_instance():
     for pol in (FixedRestDriver(8), FixedRestDriver(math.inf)):
         costs = [run_episode(sim, pol, np.random.default_rng(k))[0].cost for k in range(50)]
         assert v <= np.mean(costs) * 1.02
+
+
+US = Path(__file__).resolve().parents[1] / "data" / "us_routes.json"
+
+
+@pytest.mark.skipif(not US.exists(), reason="run scripts/build_us_routes.py first")
+@pytest.mark.parametrize("rules", ["none", "us", "eu"])
+def test_us_routes_load_and_run(rules):
+    routes = load_us_routes(US)
+    assert routes and {r["split"] for r in routes} == {"train", "test"}
+    for r in routes[:6]:
+        inst = us_route_instance(r)
+        assert len(inst.stops) == len(inst.legs) + 1
+        for leg, raw in zip(inst.legs, r["legs"]):
+            for road, rr in zip(leg, raw):
+                assert abs(road.km - rr["distance_km"]) / rr["distance_km"] < 0.05
+                assert all(10.0 < s.speed <= 100.0 and s.km > 0 for s in road.segments)
+        assert inst == us_route_instance(r)          # seeded by route id
+        sim = Simulator(inst, EnvConfig(rules=rules))
+        for k in range(3):
+            s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(k))
+            assert s.phase == DONE and not s.illegal
+        s, _ = run_episode(sim, RandomLegal(np.random.default_rng(0)), np.random.default_rng(0))
+        assert s.phase == DONE and not s.illegal
+        assert encode(sim, sim.reset()).shape == (OBS_DIM,)

@@ -109,9 +109,15 @@ class Simulator:
         self.n_actions = REST0 + len(self.rest_hours)
         self.max_roads = 2
         self.recorder: list | None = None   # set to [] to log activity blocks (used by export_traces)
-        # truncate a day after the last window closes (or after cfg.max_hours if all windows are open)
-        closes = [st.tw_close for st in instance.stops if math.isfinite(st.tw_close)]
-        self.horizon = min(config.max_hours, (max(closes) - instance.departure + 24.0) if closes else config.max_hours)
+        # truncate a day after the last window closes, plus twice the mean driving time of any legs
+        # after that stop (e.g. an open-window return to the depot); cfg.max_hours if all windows are open
+        closes = [(st.tw_close, k) for k, st in enumerate(instance.stops) if math.isfinite(st.tw_close)]
+        if closes:
+            close, k = max(closes)
+            tail = sum(leg[0].mean_time for leg in instance.legs[k:])
+            self.horizon = min(config.max_hours, close - instance.departure + 24.0 + 2.0 * tail)
+        else:
+            self.horizon = config.max_hours
 
     # ----------------------------------------------------------- helpers
     def action_name(self, a: int) -> str:
