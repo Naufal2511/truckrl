@@ -157,6 +157,56 @@ def us_route_instance(route: dict, rng: np.random.Generator | None = None, alt_r
     return Instance(tuple(stops), tuple(legs), departure, route["name"])
 
 
+DEFAULT_MIX = {"us": 0.4, "synth": 0.3, "long": 0.3}
+
+
+def parse_mix(spec: str) -> dict[str, float]:
+    """'us=0.4,synth=0.3,long=0.3' -> weights normalised to sum to 1."""
+    mix = {}
+    for part in spec.split(","):
+        kind, w = part.split("=")
+        if kind not in DEFAULT_MIX:
+            raise ValueError(f"unknown instance kind {kind!r} (expected one of {list(DEFAULT_MIX)})")
+        mix[kind] = float(w)
+    total = sum(mix.values())
+    if total <= 0:
+        raise ValueError("mix weights must sum to a positive number")
+    return {k: w / total for k, w in mix.items() if w > 0}
+
+
+def mixed_instance_fn(mix: dict[str, float] | None = None, routes: list[dict] | None = None,
+                      synth_deliveries: tuple[int, int] = (2, 8),
+                      long_deliveries: tuple[int, int] = (5, 9),
+                      long_leg_km: tuple[float, float] = (300.0, 900.0)):
+    """Training-instance sampler that draws a different kind of trip each episode:
+
+      us     one of the US *training* routes (fixed geography), with departure, service
+             times and time windows resampled every episode
+      synth  synthetic trip with a random number of deliveries in `synth_deliveries`
+      long   long synthetic trip shaped like the Alcaraz routes (4-8k km, 5-9 deliveries)
+
+    The US test routes and the Alcaraz routes are never drawn, so they stay held out.
+    Returns `fn(rng) -> Instance` for TruckEnv(instance_fn=...)."""
+    mix = dict(mix or DEFAULT_MIX)
+    if "us" in mix:
+        routes = routes if routes is not None else load_us_routes(split="train")
+        if not routes:
+            raise ValueError("no US training routes: run scripts/build_us_routes.py or drop 'us' from the mix")
+    kinds, probs = list(mix), np.array(list(mix.values()))
+
+    def fn(rng: np.random.Generator) -> Instance:
+        kind = kinds[int(rng.choice(len(kinds), p=probs))]
+        if kind == "us":
+            return us_route_instance(routes[int(rng.integers(len(routes)))], rng=rng)
+        if kind == "synth":
+            n = int(rng.integers(synth_deliveries[0], synth_deliveries[1] + 1))
+            return make_instance(rng, n_deliveries=n, name=f"synth{n}")
+        n = int(rng.integers(long_deliveries[0], long_deliveries[1] + 1))
+        return make_instance(rng, n_deliveries=n, leg_km=long_leg_km, name=f"long{n}")
+
+    return fn
+
+
 class _NumpyOnlyUnpickler(pickle.Unpickler):
     """The Alcaraz route files only contain numpy arrays and floats; refuse anything else."""
     _ALLOWED = {"_reconstruct", "dtype", "ndarray", "scalar"}

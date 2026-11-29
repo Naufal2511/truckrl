@@ -14,8 +14,13 @@ out), so PPO from scratch learns "rest forever". We therefore
   3. fine-tune with MaskablePPO.
 Both checkpoints (bc_*, ppo_*) are saved so the BC policy can be reported as a baseline.
 
-Instances are drawn fresh from the synthetic generator (training seeds are
-disjoint from the evaluation instances, which use seeds >= 10_000).
+Instances (--instances):
+  synth  fresh synthetic trips with --deliveries deliveries (the original setup;
+         training seeds are disjoint from the evaluation seeds >= 10_000)
+  mixed  each episode draws a US training route, a synthetic trip with 2-8
+         deliveries or a long Alcaraz-like trip, weighted by --mix. The US test
+         routes and the Alcaraz routes are never drawn. Demonstrations for the
+         warm start come from the same sampler. Models get a "_mixed" tag.
 """
 from __future__ import annotations
 
@@ -34,14 +39,14 @@ from stable_baselines3.common.vec_env import DummyVecEnv  # noqa: E402
 
 from truckrl.config import EnvConfig, accident_preset  # noqa: E402
 from truckrl.gym_env import REWARD_SCALE, TruckEnv, encode  # noqa: E402
-from truckrl.instance import make_instance  # noqa: E402
+from truckrl.instance import DEFAULT_MIX, make_instance, mixed_instance_fn, parse_mix  # noqa: E402
 from truckrl.policies import FixedRestDriver, RegulationDriver  # noqa: E402
 from truckrl.sim import DONE, Simulator, sample_noise  # noqa: E402
 
 
-def make_env(cfg: EnvConfig, seed: int, n_deliveries: int):
+def make_env(cfg: EnvConfig, seed: int, instance_fn):
     def _f():
-        return Monitor(TruckEnv(cfg, instance_fn=lambda rng: make_instance(rng, n_deliveries=n_deliveries), seed=seed))
+        return Monitor(TruckEnv(cfg, instance_fn=instance_fn, seed=seed))
     return _f
 
 
@@ -49,12 +54,12 @@ def expert_for(rules: str):
     return FixedRestDriver(8.0) if rules == "none" else RegulationDriver()
 
 
-def collect_demos(cfg: EnvConfig, n_episodes: int, deliveries: int, seed: int, eps: float):
+def collect_demos(cfg: EnvConfig, n_episodes: int, instance_fn, seed: int, eps: float):
     rng = np.random.default_rng(seed)
     expert = expert_for(cfg.rules)
     O, A, M, R = [], [], [], []
     for _ in range(n_episodes):
-        sim = Simulator(make_instance(rng, n_deliveries=deliveries), cfg)
+        sim = Simulator(instance_fn(rng), cfg)
         s = sim.reset()
         traj = []
         while s.phase != DONE:
@@ -100,7 +105,10 @@ def main():
     p.add_argument("--accident", default="combined")
     p.add_argument("--steps", type=int, default=300_000)
     p.add_argument("--n-envs", type=int, default=8)
-    p.add_argument("--deliveries", type=int, default=3)
+    p.add_argument("--instances", default="synth", choices=["synth", "mixed"])
+    p.add_argument("--deliveries", type=int, default=3, help="--instances synth only")
+    p.add_argument("--mix", default=",".join(f"{k}={v}" for k, v in DEFAULT_MIX.items()),
+                   help="--instances mixed only: weights of us / synth / long trips")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--bc-episodes", type=int, default=3000)
     p.add_argument("--bc-epochs", type=int, default=30)
@@ -110,17 +118,23 @@ def main():
 
     torch.manual_seed(a.seed)
     cfg = EnvConfig(rules=a.rules, accident=accident_preset(a.accident))
-    env = DummyVecEnv([make_env(cfg, a.seed * 100 + i, a.deliveries) for i in range(a.n_envs)])
+    if a.instances == "mixed":
+        mix = parse_mix(a.mix)
+        instance_fn = mixed_instance_fn(mix)
+        print("instance mix:", ", ".join(f"{k} {w:.0%}" for k, w in mix.items()))
+    else:
+        instance_fn = lambda rng: make_instance(rng, n_deliveries=a.deliveries)  # noqa: E731
+    env = DummyVecEnv([make_env(cfg, a.seed * 100 + i, instance_fn) for i in range(a.n_envs)])
     model = MaskablePPO("MlpPolicy", env, seed=a.seed, gamma=1.0, gae_lambda=0.95, n_steps=512,
                         batch_size=256, learning_rate=1e-4, ent_coef=0.001, clip_range=0.1,
                         policy_kwargs=dict(net_arch=[128, 128]), verbose=1, device="cpu")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    tag = f"{a.rules}_{a.accident}_s{a.seed}"
+    tag = f"{a.rules}_{a.accident}{'_mixed' if a.instances == 'mixed' else ''}_s{a.seed}"
 
     if a.bc_episodes > 0:
         print(f"collecting {a.bc_episodes} demonstration episodes ...")
-        data = collect_demos(cfg, a.bc_episodes, a.deliveries, seed=a.seed + 7, eps=a.bc_eps)
+        data = collect_demos(cfg, a.bc_episodes, instance_fn, seed=a.seed + 7, eps=a.bc_eps)
         print(f"  {len(data[1])} labelled states")
         behaviour_clone(model, data, a.bc_epochs)
         model.save(out / f"bc_{tag}")

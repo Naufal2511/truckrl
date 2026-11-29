@@ -127,3 +127,28 @@ def test_us_routes_load_and_run(rules):
         s, _ = run_episode(sim, RandomLegal(np.random.default_rng(0)), np.random.default_rng(0))
         assert s.phase == DONE and not s.illegal
         assert encode(sim, sim.reset()).shape == (OBS_DIM,)
+
+
+@pytest.mark.skipif(not US.exists(), reason="run scripts/build_us_routes.py first")
+def test_mixed_sampler_draws_all_kinds_and_holds_out_test_routes():
+    from collections import Counter
+
+    from truckrl.instance import mixed_instance_fn, parse_mix
+    assert parse_mix("us=2,synth=1,long=1") == {"us": 0.5, "synth": 0.25, "long": 0.25}
+    with pytest.raises(ValueError):
+        parse_mix("alcaraz=1")
+    test_names = {r["name"] for r in load_us_routes(US, split="test")}
+    train_names = {r["name"] for r in load_us_routes(US, split="train")}
+    fn = mixed_instance_fn()
+    rng = np.random.default_rng(0)
+    insts = [fn(rng) for _ in range(300)]
+    kinds = Counter("us" if i.name in train_names else i.name.rstrip("0123456789") for i in insts)
+    assert set(kinds) == {"us", "synth", "long"} and min(kinds.values()) > 50
+    assert not any(i.name in test_names for i in insts)
+    synth_n = {len(i.legs) for i in insts if i.name.startswith("synth")}
+    long_km = [sum(l[0].km for l in i.legs) for i in insts if i.name.startswith("long")]
+    assert synth_n == set(range(2, 9)) and min(long_km) > 1500 and max(long_km) < 8200
+    for inst in insts[:20]:
+        sim = Simulator(inst, EnvConfig(rules="us"))
+        s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(1))
+        assert s.phase == DONE and not s.illegal

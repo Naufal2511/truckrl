@@ -28,7 +28,7 @@ from truckrl.sim import Simulator  # noqa: E402
 
 
 def job(args):
-    rules, source, route, runs, rollout_runs, n_sims, do_rollout, do_rollout_ppo = args
+    rules, source, route, runs, rollout_runs, n_sims, do_rollout, do_rollout_ppo, ppo_tag = args
     inst = us_route_instance(route) if source == "us" else load_alcaraz_route(route["id"])
     sim = Simulator(inst, EnvConfig(rules=rules))
     seed = 777 + route["id"]
@@ -45,7 +45,7 @@ def job(args):
         if do_rollout:
             dfs.append(ev(lambda: RolloutPolicy(RegulationDriver(), n_sims=n_sims), f"rollout({rules}_driver)",
                           rollout_runs))
-    ppo = Path(f"results/models/ppo_{rules}_combined_s0.zip")
+    ppo = Path(f"results/models/ppo_{rules}_combined{ppo_tag}_s0.zip")
     if ppo.exists():
         from sb3_contrib import MaskablePPO
         from truckrl.gym_env import PPOPolicy
@@ -69,9 +69,10 @@ def main():
     p.add_argument("--rollout-runs", type=int, default=20)
     p.add_argument("--n-sims", type=int, default=16)
     p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--ppo-tag", default="", help='e.g. "_mixed" for models from train_ppo.py --instances mixed')
     a = p.parse_args()
     routes = load_us_routes(split=None if a.split == "all" else a.split) if a.source == "us" else [dict(id=i) for i in range(19)]
-    jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo)
+    jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo, a.ppo_tag)
             for rules in a.rules.split(",") for r in routes]
     with ProcessPoolExecutor(a.workers) as ex:
         df = pd.concat(ex.map(job, jobs))
@@ -79,6 +80,8 @@ def main():
     out = f"results/{a.source}_eval.csv" if a.source == "alcaraz" else f"results/us_{a.split}_eval.csv"
     if a.rules != "none,us,eu":
         out = out.replace("_eval", "_" + a.rules.replace(",", "-") + "_eval")
+    if a.ppo_tag:
+        out = out.replace("_eval", a.ppo_tag + "_eval")
     df.to_csv(out, index=False)
     cols = ["cost", "cost_se", "duration", "late_hours", "exp_accidents", "mean_F_driving", "truncated", "illegal"]
     print(f"{len(routes)} {a.source} routes x {a.runs} seeds -> {out}")
