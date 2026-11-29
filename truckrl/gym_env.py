@@ -11,7 +11,10 @@ from .config import EnvConfig
 from .instance import Instance, make_instance
 from .sim import ARRIVED, DONE, ENROUTE, READY, Simulator, State, sample_noise
 
-OBS_DIM = 32
+OBS_DIM = 34
+# Features 0-31 are the original encoding; 32-33 were added for trips of varying length.
+# Models trained on the original 32 features still work: PPOPolicy feeds a model only
+# as many features as its observation space has.
 REWARD_SCALE = 1e-3
 
 
@@ -63,6 +66,11 @@ def encode(sim: Simulator, s: State) -> np.ndarray:
     # total remaining driving at mean speed on road 0 (beyond the current leg)
     first_leg = s.stop + (1 if s.phase in (READY, ENROUTE) else 0)
     o[31] = sum(inst.legs[i][0].mean_time for i in range(first_leg, len(inst.legs))) / 50.0
+    # trip-length features: o[15] is a fraction of the trip, which means different things on
+    # a 3-stop and a 10-stop trip, so also give the absolute count and the time left before
+    # the episode is truncated (the failure mode of PPO on long real routes)
+    o[32] = _clip((n_stops - 1 - nxt) / 5.0, 0.0, 3.0)
+    o[33] = _clip((sim.horizon - (s.t - inst.departure)) / 100.0, -1.0, 3.0)
     return o
 
 
@@ -115,6 +123,6 @@ class PPOPolicy:
         self.model, self.deterministic = model, deterministic
 
     def __call__(self, sim: Simulator, s: State) -> int:
-        obs = encode(sim, s)
+        obs = encode(sim, s)[: self.model.observation_space.shape[0]]
         a, _ = self.model.predict(obs, action_masks=sim.legal_mask(s), deterministic=self.deterministic)
         return int(a)

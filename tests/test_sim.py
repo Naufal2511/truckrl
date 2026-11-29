@@ -152,3 +152,16 @@ def test_mixed_sampler_draws_all_kinds_and_holds_out_test_routes():
         sim = Simulator(inst, EnvConfig(rules="us"))
         s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(1))
         assert s.phase == DONE and not s.illegal
+
+
+def test_old_32_feature_models_still_run():
+    """PPO models trained before the trip-length features were added still load and act."""
+    model_path = Path(__file__).resolve().parents[1] / "results" / "models" / "ppo_us_combined_s0.zip"
+    if not model_path.exists():
+        pytest.skip("no trained model")
+    from sb3_contrib import MaskablePPO
+    from truckrl.gym_env import PPOPolicy
+    model = MaskablePPO.load(str(model_path), device="cpu")
+    sim = Simulator(make_instance(np.random.default_rng(3), n_deliveries=3), EnvConfig(rules="us"))
+    s, _ = run_episode(sim, PPOPolicy(model), np.random.default_rng(0))
+    assert s.phase == DONE and not s.illegal
