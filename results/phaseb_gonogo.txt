@@ -1,0 +1,36 @@
+20 instances, n = 6 (720 orders), 8 noise seeds, windows 12,36 h, slack 0,12 h
+
+medians over instances:
+       spread dist_gap dist_gap_max  nn_gap tw_gap blind_gap blind_gap_max same_as_blind blind_acc_vs_best
+rules                                                                                                     
+eu     240.0%   111.9%       285.3%  143.2%  40.1%      0.0%          1.2%         90.0%              0.0%
+none   224.0%   128.9%       252.8%  150.5%  24.7%      0.0%          6.2%         80.0%              0.0%
+us     247.2%   118.9%       312.7%  141.3%  21.7%      0.0%          3.4%         85.0%              0.0%
+
+20 instances, n = 6 (720 orders), 8 noise seeds, windows 6,12 h, slack 0,12 h
+
+medians over instances:
+       spread dist_gap dist_gap_max  nn_gap tw_gap blind_gap blind_gap_max same_as_blind blind_acc_vs_best
+rules                                                                                                     
+eu     188.5%   103.9%       294.6%  135.9%  38.1%      0.0%          3.4%         95.0%              0.0%
+none   198.8%   105.5%       234.7%  120.0%  32.9%      0.0%          2.5%         80.0%              0.0%
+us     205.0%   104.2%       284.1%  140.5%  21.9%      0.0%          1.8%         80.0%              0.0%
+
+20 instances, n = 7 (5040 orders), 8 noise seeds, windows 12,36 h, slack 0,12 h
+
+medians over instances:
+       spread dist_gap dist_gap_max  nn_gap tw_gap blind_gap blind_gap_max same_as_blind blind_acc_vs_best
+rules                                                                                                     
+eu     264.7%    88.4%       449.6%  111.8%  26.2%      0.0%          2.9%         85.0%              0.0%
+none   260.9%    83.5%       369.2%   99.1%  21.7%      0.0%          4.0%         60.0%              0.0%
+us     284.0%   110.0%       443.3%  121.1%  28.9%      0.0%          6.2%         70.0%              0.0%
+
+20 instances, n = 7 (5040 orders), 8 noise seeds, windows 6,12 h, slack 0,12 h
+
+medians over instances:
+       spread dist_gap dist_gap_max  nn_gap tw_gap blind_gap blind_gap_max same_as_blind blind_acc_vs_best
+rules                                                                                                     
+eu     215.8%    83.5%       551.9%  104.9%  42.3%      0.0%          0.0%        100.0%              0.0%
+none   214.7%    85.1%       469.1%   92.8%  49.6%      0.0%          1.9%         85.0%              0.0%
+us     238.6%   101.1%       532.5%  109.3%  42.2%      0.0%          2.5%         90.0%              0.0%
+

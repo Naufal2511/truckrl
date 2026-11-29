@@ -165,3 +165,15 @@ def test_old_32_feature_models_still_run():
     sim = Simulator(make_instance(np.random.default_rng(3), n_deliveries=3), EnvConfig(rules="us"))
     s, _ = run_episode(sim, PPOPolicy(model), np.random.default_rng(0))
     assert s.phase == DONE and not s.illegal
+
+
+def test_sequencing_instance_orders_run_and_share_legs():
+    from truckrl.sequencing import by_window, make_seq_instance, nearest_neighbour
+    si = make_seq_instance(np.random.default_rng(5), n=5)
+    a, b = si.to_instance((1, 2, 3, 4, 5)), si.to_instance((3, 2, 1, 5, 4))
+    assert a.legs[1] == b.legs[2]                 # 1->2 in a and 2->1 in b use the same roads
+    assert sorted(nearest_neighbour(si)) == sorted(by_window(si)) == [1, 2, 3, 4, 5]
+    for rules in ("none", "us", "eu"):
+        sim = Simulator(b, EnvConfig(rules=rules))
+        s, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(0))
+        assert s.phase == DONE and not s.illegal and s.stop == 5

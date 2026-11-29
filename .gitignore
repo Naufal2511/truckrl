@@ -5,3 +5,4 @@ __pycache__/
 results/models/
 results/tb/
 data/raw/
+results/phaseb_gonogo_*.csv

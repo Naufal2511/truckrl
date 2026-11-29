@@ -127,13 +127,44 @@ simulator, and measure how often the surrogate ranks routes the same way as the 
 
 ### Milestones
 
-1. Sequencing instance format and a sequence-to-`Instance` builder; surrogate cost; enumeration on
-   n ≤ 8. This is the go/no-go point: check how much the order matters under the risk-aware cost.
-   If the best and median orders differ by only a few %, Phase B is not worth it.
-2. Baselines: insertion and ALNS, scored by the simulator.
+1. Sequencing instance format and a sequence-to-`Instance` builder; enumeration on n ≤ 7. **Done**
+   (`truckrl/sequencing.py`, `scripts/phaseb_gonogo.py`). Result below: go, with a revised claim.
+   The surrogate cost is still to do; it moves to milestone 2.
+2. Fast HOS-aware surrogate cost (check it ranks orders like the simulator on the milestone-1 data);
+   baselines: window ordering, insertion, PyVRP, all scored by the simulator.
 3. Attention-model training on the surrogate; B1 and B2.
 4. US regional instances; B3 and B4.
 5. Optional: several trucks (VRTDSP).
+
+### Milestone 1 result: go/no-go (2026-11-29)
+
+`scripts/phaseb_gonogo.py`: 20 random instances each for n = 6 and 7 deliveries, every visiting order
+(720 / 5,040), 8 paired noise seeds, rule-based driver, under no / US / EU rules. Windows are drawn independently
+of any order: 12–36 h wide (and 6–12 h). With windows built around one hidden order (as `make_instance` does),
+sorting by window opening recovers that order and is trivially optimal, so that design was dropped.
+Summary in `results/phaseb_gonogo.txt`.
+
+| median over instances | n = 6 | n = 7 |
+|---|---|---|
+| median order vs best order | +190 to +250% | +215 to +285% |
+| shortest-distance order vs best | +104 to +129% | +84 to +110% |
+| nearest neighbour vs best | +120 to +150% | +93 to +121% |
+| window-opening order (best simple heuristic) vs best | +22 to +40% | +22 to +50% |
+| best order when crash risk is ignored, vs best | 0% (max 6%) | 0% (max 6%) |
+| ... and it is the same order | 80–95% of instances | 60–100% of instances |
+
+**Go for learned sequencing.** The order matters a great deal. The best simple heuristic is still 22–50% above
+the optimum at 6–7 stops, and enumeration is impossible beyond about 9. That is the headroom for a learned solver.
+
+**No-go for "the risk model changes the route order".** Crash cost is about 20% of the cost of the best
+route, but it moves almost one-for-one with driving time. The order that is best when crash risk is ignored is
+usually the risk-aware optimum too. In this model, crash risk is decided by *how* a route is driven (when to rest,
+which road, night timing), which the Phase A driver/rollout already controls, not by *which order*.
+
+**Revised Phase B claim:** a learned sequencing policy for the stochastic, HOS-constrained problem
+(VRTDSP-like), scored by the simulator. It is evaluated by its optimality gap (small n) and against PyVRP
+(larger n). Whether the risk model changes routes becomes a sensitivity question (B4: accident cost and model
+family, e.g. a fatigue-dominated model), not the headline.
 
 ## Order of work
 
