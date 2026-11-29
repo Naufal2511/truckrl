@@ -190,3 +190,33 @@ What these show:
   the EU driver on the Alcaraz routes and much worse elsewhere, often timing out (it learned to rest too
   much on states it never saw). Next step: train on the US training split (48 routes) and on longer trips.
 - US time windows are built around a US-rules schedule, which is why the EU driver is late more often there.
+
+### PPO trained on mixed instances (held-out routes only)
+
+`train_ppo.py --instances mixed`: each episode is a US *training* route (40%), a synthetic trip with
+2–8 deliveries (30%) or a long Alcaraz-like trip (30%). The observation adds deliveries left and hours
+to truncation. Three seeds per rule set. Evaluated on the 12 US *test* routes and the 19 Alcaraz routes,
+neither seen in training, 20 paired noise seeds per route. Cost difference vs. the rule-based driver
+(fixed-8 h driver under no rules); seed range in brackets.
+
+| rules | old PPO, US test | **mixed PPO, US test** | rollout, US test | old PPO, Alcaraz | **mixed PPO, Alcaraz** | rollout, Alcaraz |
+|---|---|---|---|---|---|---|
+| none | +12.9% | **−7.5%** [−8.6, −6.8] | — | +33.0% | **−8.7%** [−10.3, −7.0] | — |
+| US | +67.6% | **±0.0%** [−0.3, +0.3] | −1.8% | +50.0% | **−7.5%** [−11.7, −2.5] | −13.2% |
+| EU | +47.7% | **−3.3%** [−5.3, −0.4] | −4.5% | +1.7% | +16.7% [−7.8, +36.1] | −11.1% |
+
+What these show:
+- **The training distribution was the problem.** With the same algorithm, network and budget, PPO goes
+  from 13–68% worse than the rule-based driver to matching or beating it on 5 of the 6 held-out
+  settings. Time-outs on the US test routes drop from ~20% to 0–2%.
+- **PPO now beats the hand-written policy where there are no rules** (−7.5% and −8.7%), mainly by
+  cutting lateness. Under US rules on short trips it matches the driver, which leaves it little room.
+- **Rollout is still the best method** under US and EU rules, and needs no training. The best PPO seed
+  comes within 1.5 points of it (US rules, Alcaraz: −11.7% vs −13.2%).
+- **EU rules on long trips are unstable across seeds.** Seed 1 gives −7.8%, but seeds 0 and 2 time out
+  on 60% and 96% of Alcaraz trips. They take 9 h rests after the three reduced rests EU rules allow are used
+  up. Such a rest is legal but no longer resets the driving clocks, so each one wastes 9 h. Multi-day trips
+  with all reduced rests used up are rare in training. Fixes to try: oversample long EU trips, or mask
+  `REST_9h` once it cannot qualify as a daily rest.
+
+Files: `results/us_test_mixed_eval.csv`, `results/alcaraz_mixed_eval.csv`, `results/train_mixed_*.log`.
