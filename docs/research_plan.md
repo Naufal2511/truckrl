@@ -90,14 +90,18 @@ Phase A's code is therefore reused unchanged.
 
 ### Methods to compare
 
+Literature and the reasons for each choice: [related_work.md](related_work.md). Chosen learned method:
+a **POMO-style constructor with a PIP-style preventative mask, refined by a short local search (as in
+CaR)**, trained on a fast HOS-aware surrogate cost and scored with the full simulator. PyVRP (HGS) is
+the strong classical baseline.
+
 | Method | Role |
 |---|---|
 | Exhaustive enumeration (n ≤ 8, 40k orders) | exact optimum for small instances |
 | Nearest neighbour, time-window-ordered insertion | simple baselines |
-| ALNS / OR-Tools VRPTW scored by the simulator | strong baseline at equal time budgets |
-| Attention-model constructor trained with REINFORCE + greedy rollout baseline (Kool et al.) | main learned method |
-| POMO-style multi-start variant | stronger learned method if time allows |
-| Learned policy + a few local-search steps | the practical hybrid |
+| PyVRP (HGS, Wouda et al. 2024) on HOS-inflated travel times, scored by the simulator | strong baseline at equal time budgets |
+| POMO-style attention constructor + PIP-style preventative mask (Kwon 2020; Bi 2024) | main learned method |
+| + short refinement (2-opt / relocate), as in CaR (Bi 2025/26) | the practical hybrid |
 
 ### Key engineering problem: evaluating a route is expensive
 
