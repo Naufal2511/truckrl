@@ -28,7 +28,7 @@ from truckrl.sim import Simulator  # noqa: E402
 
 
 def job(args):
-    rules, source, route, runs, rollout_runs, n_sims, do_rollout, do_rollout_ppo, ppo_tag = args
+    rules, source, route, runs, rollout_runs, n_sims, do_rollout, do_rollout_ppo, ppo_tag, seeds = args
     inst = us_route_instance(route) if source == "us" else load_alcaraz_route(route["id"])
     sim = Simulator(inst, EnvConfig(rules=rules))
     seed = 777 + route["id"]
@@ -45,14 +45,17 @@ def job(args):
         if do_rollout:
             dfs.append(ev(lambda: RolloutPolicy(RegulationDriver(), n_sims=n_sims), f"rollout({rules}_driver)",
                           rollout_runs))
-    ppo = Path(f"results/models/ppo_{rules}_combined{ppo_tag}_s0.zip")
-    if ppo.exists():
+    for k in seeds:
+        ppo = Path(f"results/models/ppo_{rules}_combined{ppo_tag}_s{k}.zip")
+        if not ppo.exists():
+            continue
         from sb3_contrib import MaskablePPO
         from truckrl.gym_env import PPOPolicy
         model = MaskablePPO.load(str(ppo), device="cpu")
-        dfs.append(ev(lambda: PPOPolicy(model), "ppo"))
+        name = "ppo" if seeds == [0] else f"ppo_s{k}"     # one seed keeps the old name
+        dfs.append(ev(lambda: PPOPolicy(model), name))
         if do_rollout_ppo:
-            dfs.append(ev(lambda: RolloutPolicy(PPOPolicy(model), n_sims=n_sims), "rollout(ppo)", rollout_runs))
+            dfs.append(ev(lambda: RolloutPolicy(PPOPolicy(model), n_sims=n_sims), f"rollout({name})", rollout_runs))
     df = pd.concat(dfs)
     df["route_id"] = route["id"]
     return df
@@ -70,9 +73,11 @@ def main():
     p.add_argument("--n-sims", type=int, default=16)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--ppo-tag", default="", help='e.g. "_mixed" for models from train_ppo.py --instances mixed')
+    p.add_argument("--seeds", default="0", help="PPO training seeds to evaluate, e.g. 0,1,2")
     a = p.parse_args()
+    seeds = [int(k) for k in a.seeds.split(",")]
     routes = load_us_routes(split=None if a.split == "all" else a.split) if a.source == "us" else [dict(id=i) for i in range(19)]
-    jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo, a.ppo_tag)
+    jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo, a.ppo_tag, seeds)
             for rules in a.rules.split(",") for r in routes]
     with ProcessPoolExecutor(a.workers) as ex:
         df = pd.concat(ex.map(job, jobs))
