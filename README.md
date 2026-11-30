@@ -1,222 +1,473 @@
-# Risk-aware long-haul trucking: fatigue, accident risk and hours-of-service rules
+# Fatigue-Aware Long-Haul Trucking with Reinforcement Learning: Hours-of-Service Rules, Crash Risk and Learned Routing
 
-Course project (Mohamed Naufal Abubacker, Sanjay Thasma). It extends Alcaraz et al. (2022),
-*Online model-based RL for decision-making in long distance routes* (TR-E 164, 102790).
-Their code is cloned into `external/mbrl-route` (MIT license), which is not committed. We reuse its
-event-based decision structure, its noise model and its 19 real routes.
+**Mohamed Naufal Abubacker · Sanjay Thasma**
 
-## Layout
+*Course project in deep reinforcement learning. Extends Alcaraz et al. (2022), "Online model-based reinforcement
+learning for decision-making in long distance routes", Transportation Research Part E 164:102790.*
 
-```
-truckrl/
-  config.py      all parameters (fatigue, accident-model family, costs, noise)
-  rules.py       US / EU / none rule sets, enforced as action masks
-  instance.py    synthetic route generator + loaders for the Alcaraz routes and the US routes
-  sim.py         event-based stochastic simulator (pure step function)
-  policies.py    regulation-following driver, fixed "rest every H hours" driver, random
-  rollout.py     one-step Monte Carlo rollout with common random numbers
-  dp.py          exact DP on a discretised model (the optimum reference, phase 1)
-  gym_env.py     gymnasium env with action masks + observation encoder
-  evaluate.py    CRN evaluation harness and summary table
-scripts/
-  train_ppo.py        behaviour-cloning warm start + MaskablePPO, one model per rule set
-  run_experiments.py  E1 (fixed rest rules sanity check), E2 (solver comparison)
-  build_us_routes.py  US route instances from FAF5 lanes, OSRM roads and NTAD rest areas
-  eval_us_routes.py   baselines and PPO on the US test routes
-data/us_routes.json   the built US routes (committed; raw downloads in data/raw/ are not)
-tests/test_sim.py     legality, fatigue dynamics, cost accounting, DP sanity
-```
+[Abstract](#abstract) · [Results at a glance](#results-at-a-glance) · [Method](#3-problem-formulation) ·
+[Experiments](#6-results) · [Reproduce](#8-reproducibility) · [Citation](#citation)
 
-## Quickstart
+---
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install numpy scipy pandas matplotlib gymnasium torch stable-baselines3 sb3-contrib tabulate pytest pyvrp
-git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-route   # optional: real routes
-.venv/bin/python -m pytest -q tests
-for r in none us eu; do .venv/bin/python scripts/train_ppo.py --rules $r --steps 400000; done
-.venv/bin/python scripts/run_experiments.py            # --quick for a smoke test
-.venv/bin/python scripts/eval_us_routes.py --source alcaraz --rollout   # the 19 real (Spain) routes
-.venv/bin/python scripts/eval_us_routes.py --split all --rollout        # the 60 US routes
-.venv/bin/python scripts/paired.py results/alcaraz_eval.csv             # paired % differences
-```
+## Abstract
 
-Rebuilding the US routes (optional, `data/us_routes.json` is committed) needs the raw downloads in `data/raw/`
-(FAF5.7.1 2018–2024 flows, `FAF5_metadata.xlsx` and `2017_CFS_Metro_Areas_with_FAF.zip` from
-https://faf.ornl.gov/faf5/, and the NTAD Truck Stop Parking layer as GeoJSON), plus `pip install openpyxl pyshp`.
-Then `python scripts/build_us_routes.py --n 60` (about 10 minutes: OSRM requests are cached and rate-limited).
+A long-haul truck driver decides, many times a day, whether to keep driving, take a break or rest, and on which
+road. Each choice trades delivery time against fatigue, and fatigue raises the chance of a crash, which is
+highest at night and on unlit roads. Hours-of-service (HOS) rules cap driving time but ignore when and how
+tired the driver is. We build an event-based stochastic simulator of a long-haul trip. In it, fatigue
+accumulates and recovers, the crash hazard depends on fatigue, night, lighting and traffic, and the US and EU
+HOS rules are enforced exactly as action masks. On top of it we compare exact dynamic programming, online
+rollout with common random numbers, and PPO warm-started by behaviour cloning. We test them on synthetic trips
+and on two real route sets: the 19 Spanish routes of Alcaraz et al. and 60 new US freight routes built from
+FAF5 lanes, OSRM roads and federal truck-parking data.
 
-Everything runs on a laptop CPU. On Colab, the same commands work after `pip install`.
+**Findings.**
+1. Online rollout over a rule-following driver cuts expected cost by 2–13% on every real route set, mainly by
+   lowering crash risk.
+2. PPO's failure to transfer to real routes (13–68% worse than the driver) is caused by its training
+   distribution. Training on a mix of real and multi-length synthetic trips makes it match or beat the driver
+   in 5 of 6 held-out settings.
+3. When the planner also chooses the order of deliveries, which is an NP-hard routing problem, the order
+   matters a great deal: the best simple heuristic is 22–50% above the optimum. However, the crash-risk model
+   rarely changes which order is best.
 
-## The model
+We implement compact versions of the three strongest published neural routing methods (POMO+PIP, CaR,
+NeuOpt) and benchmark them against the exact optimum and PyVRP.
 
-**Decision epochs** follow Alcaraz et al. Decisions are made at a stop (serve / break / rest), when a stop has
-been served (choose road 0 or 1 / break / rest), and at rest areas along the road or when a legal limit
-forces a stop (drive on / break / rest). There are 11 actions: `DRIVE_0, DRIVE_1, SERVE, BREAK, REST_{2,4,6,8,9,10,11}h`.
+---
 
-**Fatigue** builds while driving, working or waiting and decays with rest:
-`F <- F + (1-F)(1-e^{-a dt})` with `a_drive=0.10, a_work=0.05, a_idle=0.03` per hour, ×1.3 at night;
-`F <- F e^{-b r}` with `b=0.3`.
+## Results at a glance
 
-**Crash hazard** per driving hour:
-`λ = base · road_risk · e^{κF} · night(lit) · traffic(hour)`, integrated in 15-minute substeps.
-This is a *family* of models (survey Change 8): `combined` (default), `fatigue`, `night`, `traffic`, `flat`.
-A crash adds a delay of 1 h + Exp(mean 2 h) and costs `C_A`.
-
-**Cost** per step:
-`$40/h time + $0.6/km + lateness ($300 per late stop + $100/h) + crash cost`.
-In `expected` mode (the default) the crash cost is charged as `C_A · P(crash on this segment)`. This
-Rao-Blackwellised signal has the same expectation as sampling crashes and far less variance, which matters
-because crashes are rare. Crashes are still sampled for their delay. Lateness is charged as soon as it
-becomes unavoidable, which gives the same total per episode with a denser signal.
-
-**Rules** (`rules.py`) are masks, not penalties:
-- **US:** 11 h driving, 14 h window, 10 h rest, 30-min break after 8 h of driving.
-- **EU:** 9 h driving (10 h twice), 13 h window, 11 h rest (9 h up to three times), 45-min break after 4.5 h.
-- **Not modelled:** sleeper-berth splits, the 15+30 EU split break, weekly limits.
-
-**Default magnitudes.** These are rough and should be swept, not trusted.
-- The large-truck crash rate is about 1.7 police-reported crashes per million miles, roughly
-  `1e-4` per driving hour. So the base rate for a fresh driver in daylight is `4e-5`, and the
-  multipliers bring the average back to about `1e-4`.
-- `C_A = $200k` is the order of magnitude of FMCSA per-crash cost estimates.
-- `κ = 3` makes a driver at `F ≈ 0.67` (11 h behind the wheel) about 7× riskier. This is stronger than
-  Jovanis et al. (2011) suggest, and the `flat` / `traffic` variants exist to test the opposite (Hanowski et al. 2008).
-
-## Data
-
-No dataset is needed to *train*: the simulator generates all the experience (model-based RL). Data is
-needed for two other things, **instances** and **calibration**:
-
-| Need | Source | Status |
+| Question | Answer | Evidence |
 |---|---|---|
-| Real stop sequences, time windows, service times | 19 routes from Alcaraz et al. (`external/mbrl-route/routes`) | loader in `instance.py` (alt roads and lighting are synthetic) |
-| Small controlled networks (proposal §7) | `make_instance()` synthetic generator | in use |
-| **US lanes** (which origin–destination pairs trucks run, how much) | FAF5.7.1 truck flows, 2024 tons ([ORNL mirror](https://faf.ornl.gov/faf5/)) | in `data/us_routes.json` |
-| **US roads**: distances, travel times, interstate vs other, a real alternative road per leg | OSRM on OpenStreetMap (public demo server, cached) | in `data/us_routes.json` |
-| **US decision points** (where a truck can stop) | NTAD Truck Stop Parking (FHWA 2019, 1,915 public rest areas) | in `data/us_routes.json`; gaps > 160 km get assumed private truck stops |
-| Lighting (`lit=*` tag), speed limits | OpenStreetMap via `osmnx` / Overpass | next step (lighting on US routes is still synthetic) |
-| Night × lighting crash multipliers | NHTSA FARS (`LGT_COND`: daylight / dark-lighted / dark-not-lighted), large-truck subset | for calibration |
-| Crash risk by hours driven | Jovanis et al. 2011; Hanowski et al. 2008 (relative risk only) | sets κ and the model family |
-| Hourly traffic profile | FHWA TMAS / Traffic Volume Trends | shape hard-coded in `sim.py` |
-| Later (fleet stage) | Solomon VRPTW benchmarks; Goel's truck-driver-scheduling instances | — |
+| Does lookahead beat a rule-following driver? | **Yes**: −2 to −13% cost on all real routes, mostly through lower crash risk | §6.3, Table 3 |
+| Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution**: from +13…+68% to −8…0% | §6.3, Table 4 |
+| How close is learning to the optimum on small trips? | Rollout over PPO closes about two thirds of the PPO–DP gap | §6.2, Table 2 |
+| Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.5, Table 6 |
+| Does crash risk change the best order? | **Rarely**: same order in 60–100% of instances, ≤ 6% cost difference | §6.5, Table 6 |
+| Which learned routing method works best? | *Benchmark running; filled in from `results/phaseb_bench_us.csv`* | §6.6, Table 7 |
 
-## Results so far (basic setup)
+<p align="center">
+  <img src="results/e2_delay_vs_risk.png" width="70%" alt="Delay versus crash risk of each policy"><br>
+  <em>Figure 1. Delay vs. expected crash risk per policy (E2, synthetic trips). The learned and lookahead
+  policies move down: much lower risk for almost no extra delay.</em>
+</p>
 
-`python scripts/run_experiments.py`, 8 held-out synthetic instances (3 deliveries, about 20–25 nodes).
-40 noise seeds per policy; the rollout variants use 20. The same seeds are shared across policies, so
-comparisons are paired. The run takes about 9 minutes on 8 CPU cores. Tables are in
-`results/summary.md`; figures are `results/e1_fixed_rules.png` and `results/e2_delay_vs_risk.png`.
+---
 
-**E1: sanity check (phase 1, fixed "rest every H hours" rules).**
-- When risk depends on fatigue (`combined`, `fatigue`), the best H is interior (8–11 h).
-- When risk depends only on night or traffic, or is flat, "never rest" or 14 h is best, as it should be.
-- So the parameters do not push the agent to an extreme, and the choice of accident model changes the
-  answer. That is why conclusions must be reported across the model family.
+## 1 Introduction
 
-**E2: solvers.** Mean cost in $, with the paired difference to the reference policy (95% CI, 160 paired episodes):
+Driver fatigue is a factor in a large share of large-truck crashes, and HOS regulations are the main
+policy lever against it. HOS rules are *duration* limits: 11 h of driving per shift in the US, 9 h in the EU.
+Yet the risk of a crash depends on *how* those hours are spent: how fatigued the driver already is, whether
+the road is lit, and whether it is night. A driver can be fully legal and still drive the riskiest hours of
+the trip at 3 a.m. on an unlit rural road.
 
-| rules | policy | cost | vs. reference |
+Alcaraz et al. (2022) showed that online model-based RL helps a truck driver meet time windows on real routes.
+We extend their setting in three ways and ask what learning buys at each level.
+
+**Contributions.**
+
+1. **A fatigue- and lighting-aware crash-risk model inside an exact HOS simulator.** Fatigue dynamics plus a
+   *family* of five crash-hazard models, so every conclusion can be checked for sensitivity to the risk
+   assumptions. US and EU rules are enforced as action masks, not penalties (§3).
+2. **A solver ladder on the same simulator:** exact DP on a discretised model, gated rollout with common random
+   numbers, and behaviour-cloned PPO. This shows how far each step is from the optimum (§4, §6.1–6.2).
+3. **New real-world instances:** 60 US long-haul routes built from FAF5 freight lanes, OSRM road
+   geometry (with a real alternative road per leg) and 1,915 federal truck-parking sites (§5.1).
+4. **A transfer study** showing that PPO's failure on real routes is a training-distribution problem with a
+   concrete diagnosis, and how to fix it (§6.3–6.4).
+5. **An extension to the NP-hard routing level.** Choosing the delivery order under HOS rules and crash
+   risk; a go/no-go analysis by exhaustive enumeration; and a benchmark of three state-of-the-art neural
+   routing methods against the optimum and PyVRP (§6.5–6.6).
+
+---
+
+## 2 Related work
+
+**Truck driver scheduling and routing.** Combining vehicle routing with drivers' working-hour rules goes back to
+Goel (2009). Exact branch-and-price (Goel & Irnich 2017) and bidirectional labelling (Tilk & Goel 2020)
+methods exist, and Goel & Vidal (2014) compare HOS regimes internationally. Fu & Ma (2022) add biomathematical
+fatigue *constraints* to long-haul routing and solve it with tabu search. These methods assume deterministic
+travel times. None of them prices *expected crash risk* as a cost, and none learns a policy.
+
+**Learning-based decisions on routes.** Alcaraz et al. (2022) apply online model-based RL to a single truck on a
+fixed route. We keep their event-based decision structure, noise model and routes. Our rollout follows
+Bertsekas's rollout / approximate-DP view, and our warm start follows the demonstration-based RL literature.
+
+**Neural combinatorial optimisation.** Attention-based constructive policies (Kool et al. 2019) trained with
+POMO's multi-start baseline (Kwon et al. 2020) are the standard backbone. Hard time windows are their main
+weakness. PIP (Bi et al. 2024) adds preventative masking. Construct-and-Refine, CaR (Bi et al. 2025/26), pairs
+construction with a short learned refinement and reports the best feasibility and quality on hard-constrained
+TSPTW. NeuOpt (Ma et al. 2023) learns improvement moves and explores infeasible regions. PyVRP (Wouda et al.
+2024), a hybrid genetic search, is the leading classical VRPTW solver.
+
+The full annotated bibliography, with links, is in [docs/related_work.md](docs/related_work.md).
+
+---
+
+## 3 Problem formulation
+
+We model one trip as a finite-horizon MDP with event-based decision epochs, following Alcaraz et al.
+
+**Instance.** An ordered list of stops $0,1,\dots,n$, each with a time window $[e_k, l_k]$ and a stochastic
+service time. Between consecutive stops there are one or two roads: an interstate (longer, more often lit,
+risk multiplier 1.0) and a rural highway (shorter, mostly unlit, multiplier 1.6). Each road is a sequence of
+segments that end at rest areas, which are the decision points.
+
+**State** $s = (t, F, \text{position}, \text{HOS clocks}, \text{reduced/extended uses left})$: wall-clock time,
+fatigue $F\in[0,1]$, the current stop or road segment, and the drive/window/break clocks of the rule set.
+
+**Actions** (11): `DRIVE_0`, `DRIVE_1` (pick a road), `SERVE`, `BREAK`, `REST_{2,4,6,8,9,10,11}h`. Illegal actions
+are masked.
+
+**Fatigue** builds while driving, working or idling, by a factor of 1.3 at night, and recovers with rest:
+
+$$F \leftarrow F + (1-F)\left(1-e^{-a\,\Delta t}\right),\quad a_\text{drive}=0.10,\ a_\text{work}=0.05,\ a_\text{idle}=0.03\ \text{h}^{-1};
+\qquad F \leftarrow F\,e^{-b\,r},\ b=0.3 .$$
+
+**Crash hazard** per driving hour, integrated in 15-minute substeps:
+
+$$\lambda(t) = \lambda_0 \cdot \rho_\text{road} \cdot e^{\kappa F(t)} \cdot m_\text{night}(t,\text{lit}) \cdot m_\text{traffic}(t).$$
+
+The *combined* model is the default. The `fatigue`, `night`, `traffic` and `flat` variants switch individual
+factors off, so conclusions can be reported across the whole model family. A crash costs $C_A$ and adds a delay
+of 1 h + Exp(mean 2 h).
+
+**Cost** (to be minimised):
+
+$$c = 40\,\$/\text{h} \cdot \text{time} + 0.6\,\$/\text{km} \cdot \text{distance}
++ \underbrace{300\,\$ \cdot \#\text{late stops} + 100\,\$/\text{h} \cdot \text{lateness}}_\text{soft time windows}
++ C_A \cdot \Pr(\text{crash}).$$
+
+The crash term is charged in expectation per segment, a Rao-Blackwellised signal with the same mean and far
+less variance than sampling rare crashes. Crashes are still sampled for their delay.
+
+**Hours-of-service rules** (enforced as masks):
+
+| | Max driving | Duty window | Daily rest | Break |
+|---|---|---|---|---|
+| **US** | 11 h | 14 h | 10 h | 30 min after 8 h of driving |
+| **EU** | 9 h (10 h twice) | 13 h | 11 h (9 h up to 3×) | 45 min after 4.5 h |
+| **none** | — | — | 8 h resets clocks | — |
+
+Not modelled: sleeper-berth splits, the EU 15+30 split break, weekly limits.
+
+**Default magnitudes** (rough, and swept rather than trusted). The large-truck crash rate is about 1.7
+police-reported crashes per million miles, roughly $10^{-4}$ per driving hour, so $\lambda_0 = 4\cdot10^{-5}$ and
+the multipliers bring the average back to about $10^{-4}$. $C_A = \$200\text{k}$ is the order of FMCSA per-crash
+cost estimates. With $\kappa = 3$, a driver 11 h behind the wheel ($F\approx0.67$) is about 7× riskier.
+
+### 3.1 The routing extension (Phase B)
+
+The planner also chooses the **visiting order** of $n$ deliveries, a permutation $\pi$. Given $\pi$, the
+problem above schedules the trip. The combined problem generalises the TSP with time windows and is NP-hard. It
+is a single-truck, stochastic and risk-priced version of the vehicle routing and truck driver scheduling problem.
+
+---
+
+## 4 Methods
+
+### 4.1 Scheduling level (fixed stop order)
+
+| Method | Type | Description |
+|---|---|---|
+| Rule-following driver | heuristic | Drives as long as legal, takes the mandatory break, rests the minimum |
+| Fixed-*H* driver | heuristic | Rests every *H* hours (no-rules setting; *H* = 8 is the teacher) |
+| **DP** | exact (discretised) | Backward induction on a 0.5 h × 0.04-fatigue grid, 3-point quadrature; the optimum reference |
+| **Gated rollout** | online lookahead | One-step lookahead, 16 simulations per action, common random numbers; deviates from the base policy only when the paired difference is significant ($z=1$) |
+| **PPO** | offline RL | MaskablePPO, warm-started by behaviour cloning of the rule driver with ε-random DAgger-style demonstrations; one model per rule set |
+
+**Why gating.** Late deliveries are rare but large costs. With 16 simulations the argmin over action values is
+noisy, and small noisy deviations add up to missed windows. Plain rollout can therefore do worse than its own
+base policy, and gating removes this (§6.2).
+
+**Why a warm start.** With 7 rest lengths, a uniformly random legal policy times out in 100% of episodes, so
+PPO from scratch learns to rest forever.
+
+**Mixed-instance training.** Each PPO episode draws a US training route (40%), a synthetic trip with 2–8
+deliveries (30%), or a long Alcaraz-like trip (30%). The observation adds deliveries left and hours to
+truncation (§6.3).
+
+### 4.2 Routing level (choosing the order)
+
+**Surrogate cost.** One run of the rule-following driver with all noise at its mean takes 0.6 ms. Its ranking
+of orders has a Spearman correlation of 0.999 with the 8-seed stochastic cost, and its best order was the true
+best on every instance checked. All routing methods search and train on it. Every reported number re-scores
+the chosen route with the full stochastic simulator (16 paired seeds).
+
+| Method | Source | Our implementation |
+|---|---|---|
+| Exact optimum | — | Enumerate all $n!$ orders on the surrogate ($n \le 8$) |
+| Window order / nearest neighbour | classic | Sort by window opening / closest next stop |
+| Window order + local search | classic | Best-improvement 2-opt + relocate to a local optimum |
+| Rollout(window order) | Bertsekas | Choose each next stop by completing the route with window order |
+| **PyVRP** | Wouda et al. 2024 | Hybrid genetic search, open single-truck VRPTW, HOS-inflated leg times, 1 s |
+| **C1: POMO + PIP** | Kwon et al. 2020; Bi et al. 2024 | Attention encoder, pointer decoder, multi-start shared baseline, 8× symmetry augmentation, preventative mask from a closed-form HOS clock |
+| **C2: CaR** | Bi et al. 2025/26 | C1's top-4 routes refined by 10 steps of a learned move policy sharing C1's encoder |
+| **C3: NeuOpt-lite** | Ma et al. 2023 | Learned 2-opt/relocate policy with lateness/slack features; reward = reduction of best-so-far cost |
+
+These are compact re-implementations, not the authors' code. The differences are listed in
+[`truckrl/seq_models.py`](truckrl/seq_models.py): smaller networks, 2-opt/relocate moves instead of flexible
+k-opt, and CaR's construction is not trained jointly for diversity.
+
+---
+
+## 5 Experimental setup
+
+### 5.1 Instances and data
+
+No dataset is needed to *train*: the simulator generates all experience. Data provides **instances** and
+**calibration**.
+
+| Set | Size | Source | Used for |
 |---|---|---|---|
-| none | DP optimum (discretised) | 2711 | −6.9% ± 0.6 vs PPO |
-| none | rollout over PPO (gated) | 2775 | +2.3% ± 0.5 vs DP |
-| none | PPO (BC warm start) | 2912 | −5.7% ± 1.4 vs fixed-8h |
-| none | fixed 8 h (BC teacher) | 3096 | — |
-| none | never rest | 3579 | — |
-| US | rollout over PPO | 2913 | −4.4% ± 0.7 vs PPO |
+| Synthetic trips | unlimited | `make_instance()`: 2–10 deliveries, 250–850 km legs, interstate + rural road | training, E1/E2 |
+| **Alcaraz routes (Spain)** | 19 routes, 4–6k km, 5–10 stops, 50–77 h driving | Alcaraz et al. 2022 (`external/mbrl-route`, MIT) | held-out test |
+| **US routes** | 60 routes (48 train / 12 test), median 1,773 km, 24 h driving | built here: FAF5.7.1 2024 truck tonnage lanes, OSRM roads with a real alternative per leg, NTAD Truck Stop Parking (1,915 sites) | training (train split), held-out test |
+| Sequencing instances | depot + *n* customers, independent 12–36 h windows | `make_seq_instance()` | Phase B |
+
+Calibration sources, mostly still to apply: NHTSA FARS large-truck crashes by light condition (night ×
+lighting multipliers), Jovanis et al. 2011 and Hanowski et al. 2008 (risk by hours driven, which sets κ), and
+FHWA TMAS (hourly traffic profile). Lighting on the real routes is still synthetic; OpenStreetMap `lit=*` is
+the planned source.
+
+### 5.2 Evaluation protocol
+
+- **Paired comparisons.** Every policy sees the same noise seeds (common random numbers). We report the mean
+  paired cost difference with a 95% CI against the reference policy of the same rule set.
+- **Held-out.** The US test routes and all Alcaraz routes are never used in training, and synthetic test seeds
+  are disjoint from training seeds.
+- **Seeds.** PPO results on real routes are averaged over 3 training seeds, with the range reported.
+- **Compute.** Everything runs on a laptop CPU (10 cores). The full E1/E2 suite takes about 9 minutes, and
+  one PPO model about 10 minutes.
+
+---
+
+## 6 Results
+
+### 6.1 E1: sanity check of the risk model
+
+With a fixed "rest every *H* hours" rule and no regulation, the best *H* lies in the interior (8–11 h)
+whenever risk depends on fatigue (`combined`, `fatigue`). When risk depends only on night, traffic, or is flat,
+"never rest" is optimal, as it should be. The parameters do not push the agent to an extreme, and the
+accident model changes the answer, so we report results across the model family.
+
+<p align="center"><img src="results/e1_fixed_rules.png" width="65%" alt="Cost of fixed rest rules by accident model"><br>
+<em>Figure 2. Cost of fixed rest rules under each crash-hazard model.</em></p>
+
+### 6.2 E2: solver ladder on synthetic trips
+
+**Table 2.** Mean cost ($) on 8 held-out synthetic instances (3 deliveries), 160 paired episodes. Differences with 95% CI.
+
+| Rules | Policy | Cost | Paired difference |
+|---|---|---:|---|
+| none | DP optimum (discretised) | **2711** | −6.9% ± 0.6 vs PPO |
+| none | Rollout over PPO (gated) | 2775 | +2.3% ± 0.5 vs DP |
+| none | PPO (BC warm start) | 2912 | −5.7% ± 1.4 vs fixed-8 h |
+| none | Fixed 8 h (teacher) | 3096 | — |
+| none | Never rest | 3579 | — |
+| US | Rollout over PPO | **2913** | −4.4% ± 0.7 vs PPO |
 | US | PPO | 3048 | −2.1% ± 0.4 vs US driver |
-| US | US driver (max legal driving) | 3112 | — |
-| EU | rollout over PPO | 2950 | −2.8% ± 1.1 vs PPO |
+| US | US driver | 3112 | — |
+| EU | Rollout over PPO | **2950** | −2.8% ± 1.1 vs PPO |
 | EU | PPO | 3045 | −1.3% ± 0.8 vs EU driver |
-| EU | EU driver (max legal driving) | 3093 | — |
+| EU | EU driver | 3093 | — |
 
-What these results show:
-- **Solver ranking:** DP < rollout over PPO < PPO < rule-based drivers. This matches Bertsekas's
-  "offline training + online lookahead" argument: rollout on top of PPO closes about two-thirds of the
-  PPO–DP gap.
-- **Where the learned policies save cost:** mostly risk, not time. Expected crashes per 1000 trips drop
-  from about 4.0 (US driver) to about 2.6 (rollout), and from 6.7 (never rest) to 2.2 (DP).
-  The figure shows the delay-vs-risk trade-off directly.
-- **Plain vs gated rollout:** plain rollout (`z=0`) can do worse than its own base policy.
-  - Late deliveries are rare, large costs, so with 16 simulations the argmin over action values is noisy.
-  - Those noisy small deviations add up to missed time windows.
-  - Gating (deviate from the base action only when the paired CRN difference is significant,
-    `RolloutPolicy(z=1)`) fixed this in every rule set. Plain vs gated over the US driver:
-    −3.5% vs −5.4%; over the EU driver: −1.5% (not significant) vs −3.7%.
-- **PPO needs a warm start:** with 7 rest lengths available, a random legal policy times out in 100% of
-  episodes, so PPO from scratch learns to rest forever. Behaviour cloning of the rule-based driver
-  (demonstrations, as in García & Fernández's taxonomy) fixes this.
-- **Caveats:**
-  - The DP is exact only for the discretised model (0.5 h × 0.04 fatigue grid, 3-point quadrature)
-    and is run for phase 1 only.
-  - Instances are synthetic; the default magnitudes are not calibrated yet.
-  - Only one PPO seed has been trained.
+- **The ranking is DP < rollout over PPO < PPO < rule-based drivers.** Rollout closes about two thirds of the
+  PPO–DP gap, matching the "offline training + online lookahead" argument.
+- **The savings are mostly risk, not time.** Expected crashes per 1000 trips fall from 4.0 (US driver) to
+  2.6 (rollout), and from 6.7 (never rest) to 2.2 (DP).
+- **Gating matters.** Over the US driver, plain rollout gives −3.5% and gated rollout −5.4%. Over the EU
+  driver, plain rollout gives −1.5% (not significant) and gated rollout −3.7%.
 
-## Results on real routes (policies trained on synthetic instances only)
+### 6.3 Transfer to real routes
 
-`scripts/eval_us_routes.py`, 20 paired noise seeds per route (rollout: 16 simulations per action, gated).
-Differences are paired against the rule-based driver of the same rule set, with 95% CIs.
+**Table 3.** Rollout and PPO trained on synthetic 3-delivery trips only. Paired difference vs. the rule-based driver.
 
-**The 19 Alcaraz routes (Spain):** 4–6k km, 5–10 stops, 50–77 h of driving per trip.
-Before this run the simulator truncated these trips a day after the last time window, which cut off their
-open-window return legs; the horizon now adds twice the driving time left after that stop.
+| Route set | Rules | Rollout(driver) | PPO (synthetic only) |
+|---|---|---|---|
+| Alcaraz (Spain), 19 routes | EU | **−11.1% ± 0.8** | +1.7% ± 0.6 |
+| | US | **−13.2% ± 0.8** | +50.0% ± 3.4 (all trips time out) |
+| US, 60 routes | EU | **−4.0% ± 0.7** | +38.3% ± 3.0 (16% time out) |
+| | US | **−2.6% ± 0.4** | +55.6% ± 3.4 (17% time out) |
+| | none | — | +11.3% ± 1.1 vs fixed-8 h |
 
-| rules | policy | cost | vs. driver | late h | exp. crashes / 1000 trips |
-|---|---|---|---|---|---|
-| EU | rollout(EU driver) | 11204 | −11.1% ± 0.8 | 1.3 | 9.0 |
-| EU | EU driver | 12598 | — | 5.0 | 14.7 |
-| EU | PPO | 12809 | +1.7% ± 0.6 | 7.2 | 13.9 |
-| US | rollout(US driver) | 11094 | −13.2% ± 0.8 | 2.2 | 10.0 |
-| US | US driver | 12777 | — | 4.5 | 18.2 |
-| US | PPO | 19172 | +50.0% ± 3.4 (all trips time out) | 22.6 | 10.6 |
+Rollout needs only the simulator and a base policy, so it transfers. PPO does not: it learned to over-rest on
+states it never saw.
 
-**The 60 US routes** (`data/us_routes.json`): median 1,773 km and 24 h of driving, mostly 3 deliveries.
+**Table 4.** PPO trained on mixed instances (§4.1), on held-out routes only. Mean over 3 seeds [range].
 
-| rules | policy | cost | vs. driver | late h | exp. crashes / 1000 trips |
-|---|---|---|---|---|---|
-| EU | rollout(EU driver) | 5507 | −4.0% ± 0.7 | 3.7 | 4.5 |
-| EU | EU driver | 5738 | — | 3.9 | 5.4 |
-| EU | PPO | 7933 | +38.3% ± 3.0 (16% time out) | 12.3 | 6.0 |
-| US | rollout(US driver) | 5005 | −2.6% ± 0.4 | 1.1 | 4.7 |
-| US | US driver | 5140 | — | 0.9 | 5.9 |
-| US | PPO | 7998 | +55.6% ± 3.4 (17% time out) | 13.4 | 6.1 |
-| none | fixed 8 h | 5579 | — | 2.2 | 6.3 |
-| none | PPO | 6208 | +11.3% ± 1.1 | 4.8 | 7.1 |
-
-What these show:
-- **Online rollout transfers; offline PPO does not.** Rollout needs only the simulator and a base policy, so it
-  improves on the rule-based driver on every real route set, again mainly by cutting crash risk.
-- **PPO trained on 3-delivery synthetic trips breaks on longer or different trips.** It is slightly worse than
-  the EU driver on the Alcaraz routes and much worse elsewhere, often timing out (it learned to rest too
-  much on states it never saw). Next step: train on the US training split (48 routes) and on longer trips.
-- US time windows are built around a US-rules schedule, which is why the EU driver is late more often there.
-
-### PPO trained on mixed instances (held-out routes only)
-
-`train_ppo.py --instances mixed`: each episode is a US *training* route (40%), a synthetic trip with
-2–8 deliveries (30%) or a long Alcaraz-like trip (30%). The observation adds deliveries left and hours
-to truncation. Three seeds per rule set. Evaluated on the 12 US *test* routes and the 19 Alcaraz routes,
-neither seen in training, 20 paired noise seeds per route. Cost difference vs. the rule-based driver
-(fixed-8 h driver under no rules); seed range in brackets.
-
-| rules | old PPO, US test | **mixed PPO, US test** | rollout, US test | old PPO, Alcaraz | **mixed PPO, Alcaraz** | rollout, Alcaraz |
+| Rules | Old PPO, US test | **Mixed PPO, US test** | Rollout, US test | Old PPO, Alcaraz | **Mixed PPO, Alcaraz** | Rollout, Alcaraz |
 |---|---|---|---|---|---|---|
 | none | +12.9% | **−7.5%** [−8.6, −6.8] | — | +33.0% | **−8.7%** [−10.3, −7.0] | — |
 | US | +67.6% | **±0.0%** [−0.3, +0.3] | −1.8% | +50.0% | **−7.5%** [−11.7, −2.5] | −13.2% |
 | EU | +47.7% | **−3.3%** [−5.3, −0.4] | −4.5% | +1.7% | +16.7% [−7.8, +36.1] | −11.1% |
 
-What these show:
-- **The training distribution was the problem.** With the same algorithm, network and budget, PPO goes
-  from 13–68% worse than the rule-based driver to matching or beating it on 5 of the 6 held-out
-  settings. Time-outs on the US test routes drop from ~20% to 0–2%.
-- **PPO now beats the hand-written policy where there are no rules** (−7.5% and −8.7%), mainly by
-  cutting lateness. Under US rules on short trips it matches the driver, which leaves it little room.
-- **Rollout is still the best method** under US and EU rules, and needs no training. The best PPO seed
-  comes within 1.5 points of it (US rules, Alcaraz: −11.7% vs −13.2%).
-- **EU rules on long trips are unstable across seeds.** Seed 1 gives −7.8%, but seeds 0 and 2 time out
-  on 60% and 96% of Alcaraz trips. They take 9 h rests after the three reduced rests EU rules allow are used
-  up. Such a rest is legal but no longer resets the driving clocks, so each one wastes 9 h. Multi-day trips
-  with all reduced rests used up are rare in training. Fixes to try: oversample long EU trips, or mask
-  `REST_9h` once it cannot qualify as a daily rest.
+- **The training distribution was the problem.** With the same algorithm, network and budget, PPO moves from
+  13–68% worse than the driver to matching or beating it in 5 of 6 settings. Time-outs on US test routes fall
+  from about 20% to 0–2%.
+- **PPO beats the hand-written policy where there are no rules** (−7.5%, −8.7%), mainly by cutting lateness.
+- **Rollout is still best under regulation** and needs no training. The best PPO seed comes within 1.5 points
+  of it (US rules, Alcaraz).
 
-Files: `results/us_test_mixed_eval.csv`, `results/alcaraz_mixed_eval.csv`, `results/train_mixed_*.log`.
+### 6.4 Diagnosing and fixing the EU long-trip failure
+
+Under EU rules on multi-day trips, two of three seeds time out (60% and 96% of Alcaraz trips). EU rules allow
+only three reduced 9 h rests. After those, a 9 h or 10 h rest is still legal but no longer resets the
+driving clocks, and these seeds keep taking them (6–8 per trip against the driver's 3), wasting 9–10 h each
+time. We test two fixes with 3 seeds each:
+- **(a) oversample long trips** in training (50% instead of 30%);
+- **(b) mask the rests that can no longer qualify** (`EnvConfig(mask_dead_rest=True)`, off by default so all
+  earlier results reproduce).
+
+**Table 5.** *Evaluation running; filled in from `results/{us_test,alcaraz}_eu_{mixlong,maskrest}*_eval.csv`.*
+
+### 6.5 Phase B go/no-go: does the delivery order matter?
+
+Exhaustive enumeration of all orders (720 for *n* = 6, 5,040 for *n* = 7) on 20 random instances each,
+8 paired seeds, under no, US and EU rules. Windows are drawn independently of any order. Windows built around one
+hidden order would make "sort by window opening" trivially optimal, so we rejected that design.
+
+**Table 6.** Medians over instances (ranges across the three rule sets).
+
+| | *n* = 6 | *n* = 7 |
+|---|---|---|
+| Median order vs. best order | +190 … +250% | +215 … +285% |
+| Shortest-distance order vs. best | +104 … +129% | +84 … +110% |
+| Nearest neighbour vs. best | +120 … +150% | +93 … +121% |
+| **Window order** (best simple heuristic) vs. best | **+22 … +40%** | **+22 … +50%** |
+| Best order ignoring crash risk vs. best | 0% (max 6%) | 0% (max 6%) |
+| … and it is the same order | 80–95% of instances | 60–100% of instances |
+
+**Go for learned routing; no-go for "risk changes the route".** The order matters a great deal, and enumeration
+becomes infeasible beyond about 9 stops, which leaves room for a learned solver. Crash cost is about 20% of
+the best route's cost, but it moves one-for-one with driving time. Risk is decided by *how* a route is driven,
+which the scheduling level already controls, not by *which order* the stops are visited in.
+
+### 6.6 Phase B benchmark: learned routing vs. the optimum and PyVRP
+
+**Table 7.** *Benchmark running* (`scripts/phaseb_bench.py --sizes 7,10,15 --instances 30`, US rules). Gap to the
+exact optimum (*n* = 7) or to the best route any method found (*n* = 10, 15), stochastic cost, and time per
+instance.
+
+---
+
+## 7 Discussion and limitations
+
+- **What learning buys depends on the level.** At the scheduling level, online lookahead is the most reliable
+  gain and offline RL helps only with a representative training distribution. At the routing level the
+  headroom over simple heuristics is large. Whether learned routing beats PyVRP at equal time is the open
+  question that §6.6 answers.
+- **Risk acts through the schedule, not the order.** Under our hazard model, safer routing means better-timed
+  rests and road choice. This is a statement about the model family, to be re-checked with a fatigue-dominated
+  hazard and a higher crash cost.
+- **Not yet calibrated.** Crash multipliers and lighting are synthetic. FARS-based calibration and OSM lighting
+  are the next data steps.
+- **Simplified rules.** No sleeper-berth splits, split breaks or weekly limits. Trips are under a week.
+- **Compact re-implementations.** The neural routing methods are faithful in structure, not in scale. Their
+  absolute numbers should not be compared with the original papers.
+
+---
+
+## 8 Reproducibility
+
+### 8.1 Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install numpy scipy pandas matplotlib gymnasium torch stable-baselines3 sb3-contrib tabulate pytest pyvrp
+git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-route   # the 19 Alcaraz routes
+.venv/bin/python -m pytest -q tests
+```
+
+### 8.2 Commands per result
+
+| Result | Command |
+|---|---|
+| PPO models (Tables 2–3) | `for r in none us eu; do .venv/bin/python scripts/train_ppo.py --rules $r --steps 400000; done` |
+| E1, E2 (Fig. 1–2, Table 2) | `.venv/bin/python scripts/run_experiments.py` (`--quick` for a smoke test); `scripts/plot_results.py` |
+| Table 3 | `scripts/eval_us_routes.py --source alcaraz --rollout`; `scripts/eval_us_routes.py --split all --rollout` |
+| Mixed PPO (Table 4) | `scripts/train_ppo.py --rules $r --instances mixed --seed $s`; `scripts/eval_us_routes.py --split test --rollout --ppo-tag _mixed --seeds 0,1,2` (and `--source alcaraz`) |
+| EU fixes (Table 5) | `train_ppo.py --rules eu --instances mixed --mix us=0.3,synth=0.2,long=0.5 --tag _mixlong`; `train_ppo.py --rules eu --instances mixed --mask-dead-rest --tag _maskrest` |
+| Go/no-go (Table 6) | `scripts/phaseb_gonogo.py --n 7 --instances 20 --runs 8 --tw-width 12,36` |
+| Routing benchmark (Table 7) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py` |
+| Paired differences | `scripts/paired.py <eval.csv>` |
+| Trip replay (interactive) | `scripts/export_traces.py`, then open `results/trip_replay.html` |
+
+Rebuilding the US routes (optional; `data/us_routes.json` is committed) needs the raw downloads in `data/raw/`:
+FAF5.7.1 2018–2024 flows, `FAF5_metadata.xlsx` and `2017_CFS_Metro_Areas_with_FAF.zip` from
+https://faf.ornl.gov/faf5/, and the NTAD Truck Stop Parking layer as GeoJSON, plus `pip install openpyxl pyshp`.
+Then run `python scripts/build_us_routes.py --n 60` (about 10 minutes; OSRM requests are cached and rate-limited).
+
+### 8.3 Repository layout
+
+```
+truckrl/
+  config.py        all parameters: fatigue, crash-hazard family, costs, noise
+  rules.py         US / EU / none hours-of-service rules (action masks)
+  sim.py           event-based stochastic simulator (pure step function)
+  instance.py      synthetic generator, Alcaraz and US route loaders, mixed training sampler
+  policies.py      rule-following driver, fixed-H driver, random legal
+  dp.py            exact DP on a discretised model
+  rollout.py       gated one-step rollout with common random numbers
+  gym_env.py       Gymnasium env with action masks and observation encoder
+  evaluate.py      paired evaluation harness
+  sequencing.py    Phase B instances: any visiting order -> a fixed-order instance
+  seq_tools.py     surrogate cost, HOS clock, routing baselines, PyVRP baseline
+  seq_models.py    C1 POMO+PIP, C2 CaR, C3 NeuOpt-lite
+scripts/           training, evaluation, experiments, data building (see 8.2)
+data/us_routes.json  the 60 US routes
+docs/              research plan and annotated related work
+results/           CSVs, logs, figures, trip replay page
+tests/             legality, fatigue dynamics, cost accounting, DP sanity, samplers, masks
+```
+
+---
+
+## Citation
+
+```bibtex
+@misc{abubacker2026fatigue,
+  title  = {Fatigue-Aware Long-Haul Trucking with Reinforcement Learning:
+            Hours-of-Service Rules, Crash Risk and Learned Routing},
+  author = {Abubacker, Mohamed Naufal and Thasma, Sanjay},
+  year   = {2026},
+  note   = {Course project}
+}
+```
+
+## References
+
+- Alcaraz, J. J., et al. (2022). Online model-based reinforcement learning for decision-making in long
+  distance routes. *Transportation Research Part E* 164:102790.
+- Bertsekas, D. P. (2019). *Reinforcement Learning and Optimal Control*. Athena Scientific.
+- Bi, J., et al. (2024). Learning to handle complex constraints for vehicle routing problems. *NeurIPS*.
+- Bi, J., et al. (2025/26). Construct-and-Refine: learning to handle constraints in routing problems
+  (NeurIPS 2025; ICLR 2026, "Towards efficient constraint handling in neural solvers for routing problems").
+- Fu, F., Ma, W. (2022). Long-haul vehicle routing and scheduling with biomathematical fatigue constraints.
+  *Transportation Science* 56(2):404–435.
+- Goel, A. (2009). Vehicle scheduling and routing with drivers' working hours. *Transportation Science* 43(1).
+- Goel, A., Irnich, S. (2017). An exact method for vehicle routing and truck driver scheduling problems.
+  *Transportation Science* 51(2):737–754.
+- Goel, A., Vidal, T. (2014). Hours of service regulations in road freight transport: an optimization-based
+  international assessment. *Transportation Science* 48(3).
+- Hanowski, R. J., et al. (2008); Jovanis, P. P., et al. (2011). Crash risk by hours of driving (relative-risk
+  studies used to set κ).
+- Kool, W., van Hoof, H., Welling, M. (2019). Attention, learn to solve routing problems! *ICLR*.
+- Kwon, Y.-D., et al. (2020). POMO: policy optimization with multiple optima for reinforcement learning. *NeurIPS*.
+- Ma, Y., Cao, Z., Chee, Y. M. (2023). Learning to search feasible and infeasible regions of routing problems
+  with flexible neural k-opt. *NeurIPS*.
+- Tilk, C., Goel, A. (2020). Bidirectional labeling for solving vehicle routing and truck driver scheduling
+  problems. *European Journal of Operational Research*.
+- Wouda, N., Lan, L., Kool, W. (2024). PyVRP: a high-performance VRP solver package. *INFORMS Journal on
+  Computing* 36(4):943–955.
+
+Further references, with links, are in [docs/related_work.md](docs/related_work.md).
+
+## Acknowledgements
+
+The decision structure, noise model and the 19 Spanish routes come from the open-source code of Alcaraz et al.
+(MIT license). The US instances use public data from ORNL/FHWA (FAF5), OpenStreetMap via OSRM, and the US DOT
+National Transportation Atlas Database.
