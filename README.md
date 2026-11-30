@@ -159,10 +159,11 @@ of 1 h + Exp(mean 2 h).
 **Cost** (to be minimised):
 
 ```math
-c \;=\; 40\,\tfrac{\text{USD}}{\text{h}} \cdot \text{time}
-\;+\; 0.6\,\tfrac{\text{USD}}{\text{km}} \cdot \text{distance}
-\;+\; \underbrace{300\,\text{USD} \cdot N_{\text{late}} \;+\; 100\,\tfrac{\text{USD}}{\text{h}} \cdot \text{lateness}}_{\text{soft time windows}}
-\;+\; C_A \cdot \Pr(\text{crash})
+\begin{aligned}
+c \;=\;& 40\,\tfrac{\text{USD}}{\text{h}} \cdot \text{time} \;+\; 0.6\,\tfrac{\text{USD}}{\text{km}} \cdot \text{distance} \\
+&+\; \underbrace{300\,\text{USD} \cdot N_{\text{late}} \;+\; 100\,\tfrac{\text{USD}}{\text{h}} \cdot \text{lateness}}_{\text{soft time windows}} \\
+&+\; C_A \cdot \Pr(\text{crash})
+\end{aligned}
 ```
 
 where $N_{\text{late}}$ is the number of stops reached after their window closes.
