@@ -45,6 +45,7 @@ class Stop:
     tw_open: float        # absolute hours since midnight of day 0
     tw_close: float
     service: float        # mean service (loading/unloading) time
+    pallets: float = 0.0  # pallets delivered here (Alcaraz routes; used by the paper objective)
 
 
 @dataclass(frozen=True)
@@ -230,12 +231,13 @@ def load_alcaraz_route(route_id: int, routes_dir: str | Path = "external/mbrl-ro
         d = _NumpyOnlyUnpickler(f).load()
     path, tw, s_times, dists, dep = d[0], d[1], d[2], d[3], float(d[4])
     names = [str(n) for n in d[7]]
+    demands = d[5]                         # tenths of pallets; deliveries are positive in the file
     stops = []
     for k in range(len(path)):
         lo, hi = float(tw[k][0]), float(tw[k][1])
         if k == 0:
             lo = dep
-        stops.append(Stop(names[k], lo, hi, float(s_times[k])))
+        stops.append(Stop(names[k], lo, hi, float(s_times[k]), max(float(demands[k]), 0.0) / 10.0))
     legs = []
     for k, km in enumerate(dists):
         km = float(km)

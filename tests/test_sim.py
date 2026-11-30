@@ -193,3 +193,21 @@ def test_mask_dead_rest_hides_only_nonqualifying_9_and_10h_rests():
     assert set(off.legal_actions(s)) - set(on.legal_actions(s)) == {r9, r10}
     us = Simulator(inst, EnvConfig(rules="us", mask_dead_rest=True))
     assert us.legal_actions(us.reset()) == Simulator(inst, EnvConfig(rules="us")).legal_actions(us.reset())
+
+
+def test_paper_objective_counts_late_pallets_reductions_and_extensions():
+    """EnvConfig(objective="paper") scores a route as in Alcaraz et al. (2022)."""
+    import math as _m
+    from truckrl.instance import Instance, Road, Segment, Stop
+    road = Road("r", (Segment(800.0, 80.0, True),))
+    stops = (Stop("o", 6.0, _m.inf, 0.5), Stop("late", 6.0, 8.0, 1.0, pallets=12.0))
+    inst = Instance(stops, ((road,),), 6.0)
+    sim = Simulator(inst, EnvConfig(rules="eu", objective="paper"))
+    s, _ = run_episode(sim, RegulationDriver(use_reduced_rest=False, use_extension=False), np.random.default_rng(0))
+    assert s.phase == DONE and s.late_pallets == 12.0
+    assert s.cost == 12.0                                   # no reductions or extensions used
+    s2, _ = run_episode(sim, RegulationDriver(), np.random.default_rng(0))
+    used = (3 - s2.red_left) + (2 - s2.ext_left)
+    assert s2.cost == s2.late_pallets + used
+    usd = Simulator(inst, EnvConfig(rules="eu"))
+    assert run_episode(usd, RegulationDriver(), np.random.default_rng(0))[0].cost > 100   # default stays in USD

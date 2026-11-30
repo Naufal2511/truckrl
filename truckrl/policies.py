@@ -27,15 +27,18 @@ class RegulationDriver:
     break when only the break clock binds, otherwise the minimum qualifying rest.
     In the 'none' environment this driver never rests."""
 
-    def __init__(self, rest_when_waiting: bool = True, use_reduced_rest: bool = True):
+    def __init__(self, rest_when_waiting: bool = True, use_reduced_rest: bool = True, use_extension: bool = True):
         self.rest_when_waiting = rest_when_waiting
         self.use_reduced_rest = use_reduced_rest
+        self.use_extension = use_extension
 
     def __call__(self, sim: Simulator, s: State) -> int:
         r = sim.rules
         if s.phase == ARRIVED:
             return _serve_or_rest_while_waiting(sim, s, r.min_rest, self.rest_when_waiting)
-        if sim.can_drive(s):
+        at_extension = (not self.use_extension and r.extended_drive is not None and not s.ext_today
+                        and s.drive_since_rest >= r.max_drive - 1e-6)
+        if sim.can_drive(s) and not at_extension:
             return fastest_road(sim, s) if s.phase == READY else DRIVE0
         only_break = (r.break_after is not None and s.drive_since_break >= r.break_after - 1e-6
                       and (r.max_drive is None or s.drive_since_rest < (r.extended_drive or r.max_drive) - 0.05)

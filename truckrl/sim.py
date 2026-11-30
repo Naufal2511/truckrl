@@ -86,6 +86,7 @@ class State:
     cost_fatigue: float = 0.0
     late_hours: float = 0.0
     n_late: int = 0
+    late_pallets: float = 0.0       # pallets whose service finished after the window (paper objective)
     accidents: int = 0
     exp_accidents: float = 0.0
     drive_hours: float = 0.0
@@ -330,12 +331,15 @@ class Simulator:
             s.cost_late += c.late_fixed + c.late_per_hour * late
         svc = stop.service * min(max(1.0 + n.service_sd * noise.z_service, n.service_lo), n.service_hi)
         self._evolve(s, svc, K_WORK)
+        if s.t > stop.tw_close:
+            s.late_pallets += stop.pallets
         s.phase = DONE if s.stop == len(self.inst.stops) - 1 else READY
 
     def _truncate(self, s: State) -> None:
         c = self.cfg.costs
         first_unserved = s.stop if s.phase == ARRIVED else s.stop + 1
         for k in range(first_unserved, len(self.inst.stops)):
+            s.late_pallets += self.inst.stops[k].pallets
             late = max(0.0, s.t - self.inst.stops[k].tw_close)
             s.n_late += 1
             s.late_hours += late
@@ -382,7 +386,14 @@ class Simulator:
             self._truncate(s)
         s.cost_late_pending = self._pending_late(s)
         s.cost = s.cost_time + s.cost_km + s.cost_late + s.cost_late_pending + s.cost_acc + s.cost_fatigue
+        if self.cfg.objective == "paper":
+            s.cost = self.paper_cost(s)
         return s, s.cost - before
+
+    def paper_cost(self, s: State) -> float:
+        """Route cost of Alcaraz et al. (2022): late pallets + rest reductions + driving extensions."""
+        r = self.rules
+        return s.late_pallets + (r.reduced_rest_uses - s.red_left) + (r.extended_drive_uses - s.ext_left)
 
 
 def run_episode(sim: Simulator, policy, rng: np.random.Generator, record: bool = False):

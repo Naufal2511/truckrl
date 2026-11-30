@@ -89,6 +89,9 @@ class EnvConfig:
     # hide a rest that is as long as a reduced daily rest but cannot count as one (EU: a 9 or 10 h rest
     # after the three reduced rests are used up). Off by default so earlier results reproduce.
     mask_dead_rest: bool = False
+    # "usd": the cost model of this project. "paper": the route cost of Alcaraz et al. (2022),
+    # pallets delivered late (service finished after the window) + rest reductions + driving extensions.
+    objective: str = "usd"
 
     def with_(self, **kw) -> "EnvConfig":
         return replace(self, **kw)
