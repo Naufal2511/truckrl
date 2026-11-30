@@ -2,7 +2,7 @@
 
     python scripts/phaseb_bench.py --sizes 7,10,15 --instances 30
 
-Methods: exact optimum by enumeration on the surrogate (n <= 8), four baselines, the three
+Methods: exact optimum by enumeration on the surrogate (n <= 8), five baselines (incl. PyVRP), the three
 learned candidates and POMO without the PIP mask (ablation). Every method's route is then
 scored with the full stochastic simulator (16 paired noise seeds); gaps are against the
 optimum (n <= 8) or the best route any method found. Writes results/phaseb_bench.csv.
@@ -13,6 +13,7 @@ import argparse
 import itertools
 import sys
 import time
+import warnings
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -58,6 +59,7 @@ def refine(model, si, starts, rules, steps, greedy):
 
 def job(args):
     idx, n, rules, runs = args
+    warnings.filterwarnings("ignore", module="pyvrp")       # infeasible-window penalty warnings
     si = make_seq_instance(np.random.default_rng([10_000, n, idx]), n=n, seed=10_000 + 1000 * n + idx,
                            name=f"test{n}_{idx}")
     con, car, neu = load(rules)

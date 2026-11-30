@@ -148,3 +148,50 @@ BASELINES = {
     "window_order+LS": lambda si, rules: local_search(si, by_window(si), rules)[0],
     "rollout(window_order)": lambda si, rules: rollout_order(si, rules)[0],
 }
+
+
+# ------------------------------------------------------------------ PyVRP (HGS) baseline
+def leg_duration(si: SeqInstance, i: int, j: int, rules: str) -> float:
+    """Hours to drive i -> j for a driver who starts the leg fresh, including the breaks and
+    rests the rules force within the leg (the 'HOS-inflated' travel time)."""
+    c = HOSClock(0.0)
+    c.drive_for(si.roads(i, j)[0].mean_time, rules)
+    return c.t
+
+
+def pyvrp_order(si: SeqInstance, rules: str = "us", seconds: float = 1.0, seed: int = 0) -> Order:
+    """Hybrid genetic search (PyVRP, Wouda et al. 2024) on a single-truck open VRPTW.
+
+    PyVRP has no hours-of-service rules, so each leg's duration is its HOS-inflated
+    driving time from a fresh clock; rests that span several legs are not seen. The
+    objective is $0.6/km + $40/h (one unit = $1/3), as in the simulator. Windows are hard
+    in PyVRP (violations are penalised during the search), soft in our simulator."""
+    from pyvrp import Model
+    from pyvrp.stop import MaxRuntime
+
+    m = Model()
+    locs = [m.add_location(float(x), float(y)) for x, y in si.xy]
+    depot = m.add_depot(locs[0])
+    for k in range(1, si.n + 1):
+        lo, hi = si.tw[k]
+        m.add_client(locs[k], service_duration=round(60 * si.service[k]),
+                     tw_early=max(0, round(60 * (lo - si.departure - si.service[0]))),
+                     tw_late=max(0, round(60 * (hi - si.departure - si.service[0]))))
+    m.add_vehicle_type(1, start_depot=depot, end_depot=depot, unit_distance_cost=1, unit_duration_cost=2)
+    for i in range(si.n + 1):
+        for j in range(si.n + 1):
+            if i == j:
+                continue
+            if j == 0:                                  # open route: returning is free
+                m.add_edge(locs[i], locs[j], distance=0, duration=0)
+            else:
+                m.add_edge(locs[i], locs[j], distance=round(1.8 * si.roads(i, j)[0].km),
+                           duration=round(60 * leg_duration(si, i, j, rules)))
+    res = m.solve(stop=MaxRuntime(seconds), seed=seed, display=False)
+    # clients were added for locations 1..n in order, so client idx c is location c + 1
+    order = tuple(int(a.idx) + 1 for r in res.best.routes() for a in r if a.is_client())
+    assert sorted(order) == list(range(1, si.n + 1)), order
+    return order
+
+
+BASELINES["PyVRP (HGS, 1 s)"] = lambda si, rules: pyvrp_order(si, rules, 1.0)

@@ -31,7 +31,7 @@ tests/test_sim.py     legality, fatigue dynamics, cost accounting, DP sanity
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install numpy scipy pandas matplotlib gymnasium torch stable-baselines3 sb3-contrib tabulate pytest
+.venv/bin/pip install numpy scipy pandas matplotlib gymnasium torch stable-baselines3 sb3-contrib tabulate pytest pyvrp
 git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-route   # optional: real routes
 .venv/bin/python -m pytest -q tests
 for r in none us eu; do .venv/bin/python scripts/train_ppo.py --rules $r --steps 400000; done
