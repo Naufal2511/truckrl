@@ -6,7 +6,8 @@
 learning for decision-making in long distance routes", Transportation Research Part E 164:102790.*
 
 [Abstract](#abstract) · [Results at a glance](#results-at-a-glance) · [Method](#3-problem-formulation) ·
-[Experiments](#6-results) · [Reproduce](#8-reproducibility) · [Citation](#citation)
+[Experiments](#6-results) · [Trip replay](#interactive-trip-replay) · [Reproduce](#8-reproducibility) ·
+[Citation](#citation)
 
 ---
 
@@ -53,6 +54,18 @@ NeuOpt) and benchmark them against the exact optimum and PyVRP.
   <em>Figure 1. Delay vs. expected crash risk per policy (E2, synthetic trips). The learned and lookahead
   policies move down: much lower risk for almost no extra delay.</em>
 </p>
+
+### Interactive trip replay
+
+[**`results/trip_replay.html`**](results/trip_replay.html) replays 9 drivers on the same routes and noise seeds,
+on a shared timeline. For each driver it shows a duty-status log, the fatigue track, crash risk per block and the
+averaged E2 results. It loads `results/traces.json`, so serve the folder rather than opening the file directly:
+
+```bash
+python3 -m http.server 8000 -d results      # then open http://localhost:8000/trip_replay.html
+```
+
+Regenerate the traces with `.venv/bin/python scripts/export_traces.py`.
 
 ---
 
@@ -394,7 +407,7 @@ git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-r
 | Go/no-go (Table 6) | `scripts/phaseb_gonogo.py --n 7 --instances 20 --runs 8 --tw-width 12,36` |
 | Routing benchmark (Table 7) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py` |
 | Paired differences | `scripts/paired.py <eval.csv>` |
-| Trip replay (interactive) | `scripts/export_traces.py`, then open `results/trip_replay.html` |
+| [Trip replay](#interactive-trip-replay) (interactive) | `scripts/export_traces.py`, then `python3 -m http.server 8000 -d results` and open [`trip_replay.html`](results/trip_replay.html) |
 
 Rebuilding the US routes (optional; `data/us_routes.json` is committed) needs the raw downloads in `data/raw/`:
 FAF5.7.1 2018–2024 flows, `FAF5_metadata.xlsx` and `2017_CFS_Metro_Areas_with_FAF.zip` from
