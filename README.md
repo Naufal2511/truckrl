@@ -1,42 +1,67 @@
-# Fatigue-Aware Long-Haul Trucking with Reinforcement Learning: Hours-of-Service Rules, Crash Risk and Learned Routing
+# Learning Long-Haul Truck Decisions Under Real-World Constraints: Fatigue, Crash Risk, Hours-of-Service Rules and Route Ordering
 
 **Mohamed Naufal Abubacker · Sanjay Thasma**
 
-*Course project in deep reinforcement learning. Extends Alcaraz et al. (2022), "Online model-based reinforcement
+*Course project in deep reinforcement learning. Builds on Alcaraz et al. (2022), "Online model-based reinforcement
 learning for decision-making in long distance routes", Transportation Research Part E 164:102790.*
 
-[Abstract](#abstract) · [Results at a glance](#results-at-a-glance) · [Method](#3-problem-formulation) ·
-[Experiments](#6-results) · [Trip replay](#interactive-trip-replay) · [Reproduce](#8-reproducibility) ·
-[Citation](#citation)
+[Abstract](#abstract) · [What we add](#what-we-add-to-alcaraz-et-al-2022) · [Results at a glance](#results-at-a-glance) ·
+[Method](#3-problem-formulation) · [Experiments](#6-results) · [Trip replay](#interactive-trip-replay) ·
+[Reproduce](#8-reproducibility) · [Citation](#citation)
 
 ---
 
 ## Abstract
 
-A long-haul truck driver decides, many times a day, whether to keep driving, take a break or rest, and on which
-road. Each choice trades delivery time against fatigue, and fatigue raises the chance of a crash, which is
-highest at night and on unlit roads. Hours-of-service (HOS) rules cap driving time but ignore when and how
-tired the driver is. We build an event-based stochastic simulator of a long-haul trip. In it, fatigue
-accumulates and recovers, the crash hazard depends on fatigue, night, lighting and traffic, and the US and EU
-HOS rules are enforced exactly as action masks. On top of it we compare exact dynamic programming, online
-rollout with common random numbers, and PPO warm-started by behaviour cloning. We test them on synthetic trips
-and on two real route sets: the 19 Spanish routes of Alcaraz et al. and 60 new US freight routes built from
-FAF5 lanes, OSRM roads and federal truck-parking data.
+Alcaraz et al. (2022) showed that online model-based reinforcement learning helps a long-haul truck driver meet
+delivery time windows under EU driving rules, on a fixed route with a single road. Real long-haul trucking adds
+constraints their setting leaves out:
+- a driver gets tired, and fatigue raises the chance of a crash, most of all at night and on unlit roads;
+- the rules differ by region (US vs EU);
+- there is often more than one road to take;
+- the planner may also choose the order of the deliveries, which turns the problem into an NP-hard routing problem.
 
-**Findings.**
-1. Online rollout over a rule-following driver cuts expected cost by 2–13% on every real route set, mainly by
-   lowering crash risk.
-2. PPO's failure to transfer to real routes (13–68% worse than the driver) is caused by its training
-   distribution. Training on a mix of real and multi-length synthetic trips makes it match or beat the driver
-   in 5 of 6 held-out settings.
-3. When the planner also chooses the order of deliveries, which is an NP-hard routing problem, the order
-   matters a great deal: the best simple heuristic is 22–50% above the optimum. However, the crash-risk model
-   rarely changes which order is best.
+We add these constraints one layer at a time and ask what learning buys at each layer. We build an event-based
+stochastic simulator with:
+- fatigue that accumulates and recovers;
+- a crash hazard that depends on fatigue, night, lighting and traffic, as a family of five models so conclusions
+  can be checked for sensitivity;
+- exact US and EU hours-of-service rules, enforced as action masks;
+- a choice of roads at every leg.
 
-We implement compact versions of the three strongest published neural routing methods (POMO+PIP, CaR,
-NeuOpt). The published ranking holds (CaR is best), and all three beat PyVRP on this problem. The best method
-overall uses learned routes as starting points for a simulator-scored local search, at 0.1–1.6% from the best
-known route. Its advantage over random multi-start search is speed (about half the time), not quality.
+We evaluate on the 19 Alcaraz routes and on 60 new US freight routes built from FAF5 lanes, OSRM roads and
+federal truck-parking data.
+
+**How we did.**
+1. **Lookahead still works under the added constraints.** Gated rollout over a rule-following driver cuts cost by
+   2–13% on every real route set. Most of the gain is lower crash risk: about 40% fewer expected crashes on the
+   Alcaraz routes under EU rules, and 70% less lateness.
+2. **One learned policy transfers across routes once it is trained on the right mix.** Alcaraz et al. trained one
+   DQN per route (8–70 h each). Our single PPO model per rule set, trained in about 10 CPU-minutes on a mix of
+   real and multi-length synthetic trips, matches or beats the rule-following driver in 5 of 6 held-out settings.
+   Trained on short synthetic trips only, it was 13–68% worse.
+3. **Choosing the stop order matters a great deal:** the best simple heuristic is 22–50% above the optimum. The
+   crash-risk model rarely changes which order is best; risk is decided by *how* a route is driven.
+4. **Learned routing works best combined with search.** We implement compact versions of the three strongest
+   published neural routing methods (POMO+PIP, CaR, NeuOpt). The published ranking holds (CaR is best), and all
+   three beat PyVRP on this problem. Learned routes used as starting points for a simulator-scored local search
+   come within 0.1–1.6% of the best known route, in about half the time of random restarts.
+
+---
+
+## What we add to Alcaraz et al. (2022)
+
+| | Alcaraz et al. (2022) | This work |
+|---|---|---|
+| **Driver state** | Working-time clocks | Working-time clocks **+ fatigue** (builds faster at night, recovers with rest) |
+| **Safety** | Not modelled | **Crash hazard** from fatigue × night × lighting × traffic; expected crash cost; 5-model family |
+| **Driving rules** | EU (incl. split breaks and split rests) | **US and EU** (and a no-rules setting); split breaks and rests not modelled |
+| **Roads** | One fixed road per leg | **Two roads per leg**: interstate (lit more often, safer) or rural (shorter, riskier) |
+| **Uncertainty** | Stochastic speed and service time; incidents | Stochastic speed and service time; **crash-induced delays** |
+| **Objective** | Late pallets + rest reductions + driving extensions | Time + distance + lateness + **expected crash cost**, in USD |
+| **Routes** | 19 Spain → Germany routes (6 evaluated) | The same 19 routes **+ 60 new US routes** (48 train / 12 test) |
+| **Stop order** | Fixed | Fixed (Phase A) **and chosen** (Phase B: NP-hard routing) |
+| **Methods** | Base policy; DQN trained per route; rollout with MCTS | Exact DP; gated rollout; **one PPO per rule set for all routes**; neural routing (POMO+PIP, CaR, NeuOpt) and PyVRP |
 
 ---
 
@@ -44,7 +69,7 @@ known route. Its advantage over random multi-start search is speed (about half t
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Does lookahead beat a rule-following driver? | **Yes**: −2 to −13% cost on all real routes, mostly through lower crash risk | §6.3, Table 3 |
+| Does lookahead still help once fatigue, crash risk and HOS rules are added? | **Yes**: −2 to −13% cost on all real routes, mostly through lower crash risk | §6.3, Table 3 |
 | Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution**: from +13…+68% to −8…0% | §6.3, Table 4 |
 | How close is learning to the optimum on small trips? | Rollout over PPO closes about two thirds of the PPO–DP gap | §6.2, Table 2 |
 | Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.5, Table 6 |
@@ -80,7 +105,8 @@ the road is lit, and whether it is night. A driver can be fully legal and still 
 the trip at 3 a.m. on an unlit rural road.
 
 Alcaraz et al. (2022) showed that online model-based RL helps a truck driver meet time windows on real routes.
-We extend their setting in three ways and ask what learning buys at each level.
+We keep their event-based decision structure and routes, add the constraints above (fatigue, crash risk, US and
+EU rules, road choice, and the choice of stop order), and ask what learning buys at each level.
 
 **Contributions.**
 
@@ -516,8 +542,8 @@ tests/             legality, fatigue dynamics, cost accounting, DP sanity, sampl
 
 ```bibtex
 @misc{abubacker2026fatigue,
-  title  = {Fatigue-Aware Long-Haul Trucking with Reinforcement Learning:
-            Hours-of-Service Rules, Crash Risk and Learned Routing},
+  title  = {Learning Long-Haul Truck Decisions Under Real-World Constraints:
+            Fatigue, Crash Risk, Hours-of-Service Rules and Route Ordering},
   author = {Abubacker, Mohamed Naufal and Thasma, Sanjay},
   year   = {2026},
   note   = {Course project}
