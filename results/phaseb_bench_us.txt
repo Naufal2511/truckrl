@@ -1,0 +1,211 @@
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+/Users/moaa/personalCodebase/DRL/truckrl/seq_models.py:55: UserWarning: enable_nested_tensor is True, but self.use_nested_tensor is False because encoder_layer.norm_first was True
+  self.tf = nn.TransformerEncoder(layer, layers)
+gaps in % (n <= 8: vs exact optimum; larger n: vs best route found by any method) -> results/phaseb_bench_us.csv
+                          gap_mean  gap_median  optimal    late_h  exp_crash_per_1000  seconds
+n  method                                                                                     
+7  optimum                    0.00        0.00    100.0    20.214              14.511    5.681
+   window_order+LS            0.31        0.00     93.0    20.815              14.362    0.122
+   2: CaR                     2.84        0.00     53.0    21.886              14.806    0.337
+   3: NeuOpt-lite             5.51        0.00     53.0    23.238              15.460    0.227
+   1: POMO+PIP                5.88        1.90     30.0    26.529              14.229    0.274
+   POMO (no PIP)             10.64        8.57     20.0    31.155              13.877    0.183
+   PyVRP (HGS, 1 s)          11.76        3.34     40.0    27.353              15.985    1.013
+   rollout(window_order)     12.01        8.09     37.0    33.522              15.008    0.028
+   window_order              42.76       23.54     13.0    51.290              18.559    0.000
+   nearest_neighbour        183.06      165.09      0.0   214.743              12.258    0.000
+10 window_order+LS            0.53        0.00     73.0    50.762              19.229    0.525
+   2: CaR                     9.40        3.99     23.0    68.476              19.091    0.827
+   1: POMO+PIP               11.82        7.26     17.0    73.863              19.204    0.742
+   rollout(window_order)     17.89       22.23     17.0    77.168              20.436    0.077
+   POMO (no PIP)             20.55       13.88     13.0    85.288              18.881    0.475
+   3: NeuOpt-lite            21.72       17.21     13.0    80.063              21.450    0.451
+   PyVRP (HGS, 1 s)          28.98       18.71     13.0    88.072              21.458    1.010
+   window_order              58.38       52.02      0.0   123.275              25.200    0.000
+   nearest_neighbour        266.90      256.84      0.0   491.307              13.038    0.000
+15 window_order+LS            1.56        0.00     83.0    99.726              26.779    2.761
+   2: CaR                    17.55       11.42     10.0   146.511              26.145    2.239
+   POMO (no PIP)             19.22       11.42     10.0   157.676              24.258    1.367
+   1: POMO+PIP               19.69       14.58      7.0   156.392              24.953    2.152
+   rollout(window_order)     36.40       33.81      7.0   178.968              27.646    0.221
+   PyVRP (HGS, 1 s)          44.42       39.92      3.0   187.224              30.242    1.017
+   3: NeuOpt-lite            76.00       67.61      0.0   263.165              30.157    0.840
+   window_order             108.99      100.04      0.0   339.767              33.322    0.000
+   nearest_neighbour        318.32      300.00      0.0  1028.468               9.940    0.000

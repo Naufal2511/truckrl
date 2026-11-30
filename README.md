@@ -34,7 +34,8 @@ FAF5 lanes, OSRM roads and federal truck-parking data.
    rarely changes which order is best.
 
 We implement compact versions of the three strongest published neural routing methods (POMO+PIP, CaR,
-NeuOpt) and benchmark them against the exact optimum and PyVRP.
+NeuOpt). The published ranking holds (CaR is best, 2.8% from optimal at 7 stops), and all three beat PyVRP on
+this problem, but a simulator-scored local search beats them all.
 
 ---
 
@@ -47,7 +48,7 @@ NeuOpt) and benchmark them against the exact optimum and PyVRP.
 | How close is learning to the optimum on small trips? | Rollout over PPO closes about two thirds of the PPO–DP gap | §6.2, Table 2 |
 | Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.5, Table 6 |
 | Does crash risk change the best order? | **Rarely**: same order in 60–100% of instances, ≤ 6% cost difference | §6.5, Table 6 |
-| Which learned routing method works best? | *Benchmark running; filled in from `results/phaseb_bench_us.csv`* | §6.6, Table 7 |
+| Which learned routing method works best? | **CaR** (2.8% from optimal at 7 stops); all three beat PyVRP on this problem, but a simulator-scored local search beats them all (0.3–1.6%) | §6.6, Table 7, Fig. 3 |
 
 <p align="center">
   <img src="results/e2_delay_vs_risk.png" width="70%" alt="Delay versus crash risk of each policy"><br>
@@ -361,9 +362,46 @@ which the scheduling level already controls, not by *which order* the stops are 
 
 ### 6.6 Phase B benchmark: learned routing vs. the optimum and PyVRP
 
-**Table 7.** *Benchmark running* (`scripts/phaseb_bench.py --sizes 7,10,15 --instances 30`, US rules). Gap to the
-exact optimum (*n* = 7) or to the best route any method found (*n* = 10, 15), stochastic cost, and time per
-instance.
+30 held-out instances per size, US rules. Gap is measured to the exact optimum for *n* = 7 and to the best route any
+method found for *n* = 10 and 15. Every route is re-scored by the full stochastic simulator (16 paired seeds).
+Learned models were trained on *n* = 6–10 (about 8,000 instances, under 10 minutes each on a CPU).
+
+<p align="center">
+  <img src="results/phaseb_benchmark.png" width="100%" alt="Gap to the reference route per method and instance size, and gap versus compute time"><br>
+  <em>Figure 3. (a) Mean gap with 95% CI; values beyond 60% are drawn as arrows with their value. (b) Gap vs.
+  seconds per instance at n = 15.</em>
+</p>
+
+**Table 7.** Mean gap (%) [share of instances solved optimally or matching the best] and mean seconds per instance.
+
+| Method | *n* = 7 | *n* = 10 | *n* = 15 | s (*n* = 15) |
+|---|---|---|---|---:|
+| Window order + local search | **0.3** [93%] | **0.5** [73%] | **1.6** [83%] | 2.8 |
+| **C2: CaR** | **2.8** [53%] | **9.4** [23%] | **17.6** [10%] | 2.2 |
+| C1: POMO + PIP | 5.9 [30%] | 11.8 [17%] | 19.7 [7%] | 2.2 |
+| C3: NeuOpt-lite | 5.5 [53%] | 21.7 [13%] | 76.0 [0%] | 0.8 |
+| POMO, no PIP (ablation) | 10.6 [20%] | 20.5 [13%] | 19.2 [10%] | 1.4 |
+| PyVRP (HGS, 1 s) | 11.8 [40%] | 29.0 [13%] | 44.4 [3%] | 1.0 |
+| Rollout (window order) | 12.0 [37%] | 17.9 [17%] | 36.4 [7%] | 0.2 |
+| Window order | 42.8 [13%] | 58.4 [0%] | 109.0 [0%] | 0.0 |
+| Nearest neighbour | 183.1 [0%] | 266.9 [0%] | 318.3 [0%] | 0.0 |
+
+What these show:
+- **The literature ranking holds among the learned methods.** CaR is best at every size, and its short
+  refinement improves on its own constructor by 2–3 points at every size, which is the central claim of
+  construct-and-refine.
+- **PIP masking helps inside the training range.** It roughly halves the gap at *n* = 7 and 10 (10.6 → 5.9 and
+  20.5 → 11.8), but not at *n* = 15, which is outside the sizes it was trained on.
+- **The improvement-only method does not generalise in size.** NeuOpt-lite is competitive at *n* = 7 but collapses
+  at *n* = 15: its fixed budget of 5*n* moves from a poor start cannot repair a 15-stop route.
+- **All three learned methods beat PyVRP here.** PyVRP is not a fair test of HGS on its own problem: it sees only
+  per-leg HOS times and treats windows as hard, while our windows are soft and rests carry over between legs.
+  That mismatch is exactly what a simulator-trained method avoids.
+- **The strongest method is not learned.** Because the surrogate costs only 0.6 ms, a plain 2-opt + relocate local
+  search scored by the simulator reaches 0.3–1.6% at similar wall time. Learning wins at this level only when
+  evaluations are expensive, or as a source of starting routes for local search (the next experiment).
+- These instances are in a soft-window regime: even the optimal route is late by about 20 h in total at *n* = 7,
+  because windows are drawn independently of any feasible order.
 
 ---
 
@@ -371,8 +409,8 @@ instance.
 
 - **What learning buys depends on the level.** At the scheduling level, online lookahead is the most reliable
   gain and offline RL helps only with a representative training distribution. At the routing level the
-  headroom over simple heuristics is large. Whether learned routing beats PyVRP at equal time is the open
-  question that §6.6 answers.
+  headroom over simple heuristics is large, and the published ranking of neural methods (CaR > PIP > plain POMO)
+  holds. But with a fast, accurate surrogate, simulator-scored local search is the method to beat (§6.6).
 - **Risk acts through the schedule, not the order.** Under our hazard model, safer routing means better-timed
   rests and road choice. This is a statement about the model family, to be re-checked with a fatigue-dominated
   hazard and a higher crash cost.
@@ -405,7 +443,7 @@ git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-r
 | Mixed PPO (Table 4) | `scripts/train_ppo.py --rules $r --instances mixed --seed $s`; `scripts/eval_us_routes.py --split test --rollout --ppo-tag _mixed --seeds 0,1,2` (and `--source alcaraz`) |
 | EU fixes (Table 5) | `train_ppo.py --rules eu --instances mixed --mix us=0.3,synth=0.2,long=0.5 --tag _mixlong`; `train_ppo.py --rules eu --instances mixed --mask-dead-rest --tag _maskrest` |
 | Go/no-go (Table 6) | `scripts/phaseb_gonogo.py --n 7 --instances 20 --runs 8 --tw-width 12,36` |
-| Routing benchmark (Table 7) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py` |
+| Routing benchmark (Table 7, Fig. 3) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py --sizes 7,10,15 --instances 30`; `scripts/plot_phaseb.py` |
 | Paired differences | `scripts/paired.py <eval.csv>` |
 | [Trip replay](#interactive-trip-replay) (interactive) | `scripts/export_traces.py`, then `python3 -m http.server 8000 -d results` and open [`trip_replay.html`](results/trip_replay.html) |
 
