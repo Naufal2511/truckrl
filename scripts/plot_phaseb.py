@@ -19,23 +19,25 @@ import pandas as pd
 
 # reference palette (light mode, validated all-pairs for 3 slots); gray is recessive ink, not a series slot
 SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
-BLUE, ORANGE = "#2a78d6", "#eb6834"
+BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 
-ORDER = ["2: CaR", "1: POMO+PIP", "3: NeuOpt-lite", "POMO (no PIP)", "PyVRP (HGS, 1 s)",
-         "rollout(window_order)", "window_order+LS", "window_order", "nearest_neighbour"]
-LABEL = {"2: CaR": "C2  CaR", "1: POMO+PIP": "C1  POMO + PIP", "3: NeuOpt-lite": "C3  NeuOpt-lite",
+ORDER = ["CaR + LS", "POMO+PIP top-4 + LS", "4 random starts + LS", "window_order+LS", "2: CaR", "1: POMO+PIP", "3: NeuOpt-lite", "POMO (no PIP)", "PyVRP (HGS, 1 s)",
+         "rollout(window_order)", "window_order", "nearest_neighbour"]
+LABEL = {"CaR + LS": "CaR + local search", "POMO+PIP top-4 + LS": "C1 top-4 + local search",
+         "4 random starts + LS": "4 random starts + local search", "2: CaR": "C2  CaR", "1: POMO+PIP": "C1  POMO + PIP", "3: NeuOpt-lite": "C3  NeuOpt-lite",
          "POMO (no PIP)": "POMO, no PIP (ablation)", "PyVRP (HGS, 1 s)": "PyVRP (HGS, 1 s)",
          "rollout(window_order)": "Rollout (window order)", "window_order+LS": "Window order + local search",
          "window_order": "Window order", "nearest_neighbour": "Nearest neighbour"}
-FAMILY = {"2: CaR": "learned", "1: POMO+PIP": "learned", "3: NeuOpt-lite": "learned",
+FAMILY = {"CaR + LS": "hybrid", "POMO+PIP top-4 + LS": "hybrid", "2: CaR": "learned", "1: POMO+PIP": "learned", "3: NeuOpt-lite": "learned",
           "POMO (no PIP)": "ablation", "PyVRP (HGS, 1 s)": "pyvrp"}
-STYLE = {"learned": dict(c=BLUE, fill=True), "ablation": dict(c=BLUE, fill=False),
+STYLE = {"hybrid": dict(c=AQUA, fill=True), "learned": dict(c=BLUE, fill=True), "ablation": dict(c=BLUE, fill=False),
          "pyvrp": dict(c=ORANGE, fill=True), "baseline": dict(c=MUTED, fill=True)}
 
 
 # label offsets (points) in panel b, chosen so the clustered learned methods do not collide
-OFFSET = {"1: POMO+PIP": (8, 9, "left"), "2: CaR": (8, -7, "left"), "POMO (no PIP)": (-9, 6, "right"),
-          "window_order+LS": (-9, 0, "right")}
+OFFSET = {"1: POMO+PIP": (8, 8, "left"), "2: CaR": (8, -8, "left"), "POMO (no PIP)": (-9, 6, "right"),
+          "window_order+LS": (-9, 4, "right"), "CaR + LS": (9, -2, "left"), "POMO+PIP top-4 + LS": (-9, -3, "right"),
+          "4 random starts + LS": (-9, 7, "right")}
 
 
 def style(m):
@@ -64,7 +66,7 @@ def main():
     plt.rcParams.update({"font.family": ["Helvetica Neue", "Arial", "DejaVu Sans"], "font.size": 9,
                          "axes.edgecolor": AXIS, "axes.labelcolor": INK2, "xtick.color": MUTED, "ytick.color": INK2,
                          "axes.titlecolor": INK, "text.color": INK})
-    fig = plt.figure(figsize=(11.5, 6.4), facecolor=SURFACE)
+    fig = plt.figure(figsize=(12, 7.4), facecolor=SURFACE)
     # an empty spacer column keeps panel b's axis label clear of panel a
     gs = fig.add_gridspec(1, len(sizes) + 2, width_ratios=[1] * len(sizes) + [0.22, 1.35], wspace=0.08)
     axes = [fig.add_subplot(gs[0, k]) for k in range(len(sizes))]
@@ -84,7 +86,7 @@ def main():
                 continue
             ax.plot([max(lo, 0), min(hi, xmax)], [yy, yy], color=style(m)["c"], lw=2, solid_capstyle="round", zorder=2)
             dot(ax, r.gap, yy, m)
-            if m in FAMILY or m == "window_order+LS":                 # label the methods the figure is about
+            if m in FAMILY or m.endswith("+ LS") or m == "window_order+LS":                 # label the methods the figure is about
                 if hi < xmax * 0.85:
                     ax.text(hi + xmax * 0.02, yy, f"{r.gap:.1f}", va="center", fontsize=8, color=INK2)
                 else:                                              # no room on the right: label left of the whisker
@@ -117,12 +119,16 @@ def main():
                     fontsize=8, color=INK2, ha=ha, va="center")
     ax.set_xscale("log")
     from matplotlib.ticker import FixedLocator, NullFormatter, NullLocator
-    ticks = [t for t in (0.1, 0.2, 0.5, 1, 2, 5, 10) if pts.sec.min() * 0.7 <= t <= pts.sec.max() * 3]
+    ticks = [t for t in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20) if pts.sec.min() * 0.7 <= t <= pts.sec.max() * 3]
     ax.xaxis.set_major_locator(FixedLocator(ticks))
     ax.set_xticklabels([f"{t:g}" for t in ticks])
     ax.xaxis.set_minor_locator(NullLocator()); ax.xaxis.set_minor_formatter(NullFormatter())
     ax.set_xlabel("seconds per instance (log)")
-    ax.set_ylabel("gap (%)")
+    ax.set_yscale("log")                                             # spreads the near-optimal cluster
+    yt = [t for t in (1, 2, 5, 10, 20, 50, 100) if pts.gap[pts.gap <= xmax * 1.6].min() * 0.7 <= t <= pts.gap.max() * 1.4]
+    ax.yaxis.set_major_locator(FixedLocator(yt)); ax.set_yticklabels([f"{t:g}" for t in yt])
+    ax.yaxis.set_minor_locator(NullLocator()); ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.set_ylabel("gap (%, log)")
     ax.grid(color=GRID, lw=0.8)
     ax.set_axisbelow(True)
     for s in ("top", "right"):
@@ -130,15 +136,16 @@ def main():
     ax.set_title(f"n = {n} stops", fontsize=9.5, loc="left")
     ax.text(0, 1.11, "b   Quality vs. compute", transform=ax.transAxes, fontsize=10.5, fontweight="bold", color=INK)
     lo, hi = ax.get_xlim()
-    ax.set_xlim(lo, hi * 3)                                          # room for labels on the right
+    ax.set_xlim(lo, hi * 6)                                          # room for labels on the right
 
     # legend: family key
     from matplotlib.lines import Line2D
-    keys = [Line2D([], [], ls="", marker="o", ms=7, mfc=BLUE, mec=SURFACE, mew=2, label="Learned (this work, after published methods)"),
+    keys = [Line2D([], [], ls="", marker="o", ms=7, mfc=AQUA, mec=SURFACE, mew=2, label="Learned starts + local search"),
+            Line2D([], [], ls="", marker="o", ms=7, mfc=BLUE, mec=SURFACE, mew=2, label="Learned (after published methods)"),
             Line2D([], [], ls="", marker="o", ms=7, mfc=SURFACE, mec=BLUE, mew=1.8, label="Ablation"),
             Line2D([], [], ls="", marker="o", ms=7, mfc=ORANGE, mec=SURFACE, mew=2, label="PyVRP (state-of-the-art classical)"),
             Line2D([], [], ls="", marker="o", ms=7, mfc=MUTED, mec=SURFACE, mew=2, label="Classical heuristics")]
-    fig.legend(handles=keys, loc="lower center", ncol=4, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, -0.01))
+    fig.legend(handles=keys, loc="lower center", ncol=5, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, -0.01))
     n_inst = df.groupby("n").instance.nunique().min()
     fig.text(0.01, 0.045, f"US hours-of-service rules; {n_inst} held-out instances per size; every route re-scored by the "
              "full stochastic simulator (16 paired seeds).", fontsize=8, color=MUTED)

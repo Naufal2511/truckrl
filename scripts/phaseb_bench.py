@@ -2,7 +2,8 @@
 
     python scripts/phaseb_bench.py --sizes 7,10,15 --instances 30
 
-Methods: exact optimum by enumeration on the surrogate (n <= 8), five baselines (incl. PyVRP), the three
+Methods: exact optimum by enumeration on the surrogate (n <= 8), five baselines (incl. PyVRP), three
+hybrids (learned starts + local search, with a random-start control), the three
 learned candidates and POMO without the PIP mask (ablation). Every method's route is then
 scored with the full stochastic simulator (16 paired noise seeds); gaps are against the
 optimum (n <= 8) or the best route any method found. Writes results/phaseb_bench.csv.
@@ -23,7 +24,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from truckrl.sequencing import by_window, make_seq_instance  # noqa: E402
-from truckrl.seq_tools import BASELINES, stochastic_cost, surrogate_cost  # noqa: E402
+from truckrl.seq_tools import BASELINES, local_search, stochastic_cost, surrogate_cost  # noqa: E402
 
 MODELS = Path("results/models")
 
@@ -78,6 +79,19 @@ def job(args):
     run("1: POMO+PIP", lambda: pomo(con, si, rules)[0][1])
     run("2: CaR", lambda: refine(car, si, [o for _, o in pomo(con, si, rules)[:4]], rules, 10, greedy=True))
     run("3: NeuOpt-lite", lambda: refine(neu, si, [by_window(si)] * 4, rules, 5 * n, greedy=False))
+
+    # hybrids: learned routes as starting points for the simulator-scored local search
+    def multi_ls(starts):
+        cache = {}
+        return min((local_search(si, o, rules, cache=cache)[:2] for o in starts), key=lambda r: r[1])[0]
+
+    def car_route():
+        return refine(car, si, [o for _, o in pomo(con, si, rules)[:4]], rules, 10, greedy=True)
+
+    run("CaR + LS", lambda: local_search(si, car_route(), rules)[0])
+    run("POMO+PIP top-4 + LS", lambda: multi_ls([o for _, o in pomo(con, si, rules)[:4]]))
+    rng = np.random.default_rng([idx, n, 7])
+    run("4 random starts + LS", lambda: multi_ls([tuple(int(k) + 1 for k in rng.permutation(n)) for _ in range(4)]))
     rows = []
     for name, o in routes.items():
         sc = stochastic_cost(si, o, rules, runs=runs, seed=idx)

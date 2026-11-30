@@ -34,8 +34,9 @@ FAF5 lanes, OSRM roads and federal truck-parking data.
    rarely changes which order is best.
 
 We implement compact versions of the three strongest published neural routing methods (POMO+PIP, CaR,
-NeuOpt). The published ranking holds (CaR is best, 2.8% from optimal at 7 stops), and all three beat PyVRP on
-this problem, but a simulator-scored local search beats them all.
+NeuOpt). The published ranking holds (CaR is best), and all three beat PyVRP on this problem. The best method
+overall uses learned routes as starting points for a simulator-scored local search, at 0.1–1.6% from the best
+known route. Its advantage over random multi-start search is speed (about half the time), not quality.
 
 ---
 
@@ -48,7 +49,7 @@ this problem, but a simulator-scored local search beats them all.
 | How close is learning to the optimum on small trips? | Rollout over PPO closes about two thirds of the PPO–DP gap | §6.2, Table 2 |
 | Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.5, Table 6 |
 | Does crash risk change the best order? | **Rarely**: same order in 60–100% of instances, ≤ 6% cost difference | §6.5, Table 6 |
-| Which learned routing method works best? | **CaR** (2.8% from optimal at 7 stops); all three beat PyVRP on this problem, but a simulator-scored local search beats them all (0.3–1.6%) | §6.6, Table 7, Fig. 3 |
+| Which learned routing method works best? | **Learned starts + local search** (0.1–1.6% from the reference); the gain over one-start search is mostly from multiple starts, and learned starts halve the search time | §6.6, Table 7, Fig. 3 |
 
 <p align="center">
   <img src="results/e2_delay_vs_risk.png" width="70%" alt="Delay versus crash risk of each policy"><br>
@@ -380,42 +381,47 @@ which the scheduling level already controls, not by *which order* the stops are 
 
 30 held-out instances per size, US rules. Gap is measured to the exact optimum for *n* = 7 and to the best route any
 method found for *n* = 10 and 15. Every route is re-scored by the full stochastic simulator (16 paired seeds).
-Learned models were trained on *n* = 6–10 (about 8,000 instances, under 10 minutes each on a CPU).
+Learned models were trained on *n* = 6–10 (about 8,000 instances, under 10 minutes each on a CPU). "Local search"
+is best-improvement 2-opt + relocate scored by the surrogate.
 
 <p align="center">
   <img src="results/phaseb_benchmark.png" width="100%" alt="Gap to the reference route per method and instance size, and gap versus compute time"><br>
   <em>Figure 3. (a) Mean gap with 95% CI; values beyond 60% are drawn as arrows with their value. (b) Gap vs.
-  seconds per instance at n = 15.</em>
+  seconds per instance at n = 15, both on log scales.</em>
 </p>
 
-**Table 7.** Mean gap (%) [share of instances solved optimally or matching the best] and mean seconds per instance.
+**Table 7.** Mean gap (%) [share of instances where the method found the optimum or the best route], and
+seconds per instance at *n* = 15.
 
 | Method | *n* = 7 | *n* = 10 | *n* = 15 | s (*n* = 15) |
 |---|---|---|---|---:|
-| Window order + local search | **0.3** [93%] | **0.5** [73%] | **1.6** [83%] | 2.8 |
-| **C2: CaR** | **2.8** [53%] | **9.4** [23%] | **17.6** [10%] | 2.2 |
-| C1: POMO + PIP | 5.9 [30%] | 11.8 [17%] | 19.7 [7%] | 2.2 |
-| C3: NeuOpt-lite | 5.5 [53%] | 21.7 [13%] | 76.0 [0%] | 0.8 |
-| POMO, no PIP (ablation) | 10.6 [20%] | 20.5 [13%] | 19.2 [10%] | 1.4 |
-| PyVRP (HGS, 1 s) | 11.8 [40%] | 29.0 [13%] | 44.4 [3%] | 1.0 |
-| Rollout (window order) | 12.0 [37%] | 17.9 [17%] | 36.4 [7%] | 0.2 |
-| Window order | 42.8 [13%] | 58.4 [0%] | 109.0 [0%] | 0.0 |
-| Nearest neighbour | 183.1 [0%] | 266.9 [0%] | 318.3 [0%] | 0.0 |
+| **C1 top-4 routes + local search** (hybrid) | **0.1** [97%] | **0.3** [80%] | **1.6** [70%] | 6.4 |
+| 4 random starts + local search (control) | **0.1** [97%] | 0.4 [77%] | 2.1 [77%] | 14.7 |
+| CaR route + local search (hybrid) | 1.3 [87%] | 1.5 [67%] | 4.5 [47%] | 3.0 |
+| Window order + local search | 0.3 [93%] | 0.8 [63%] | 5.4 [43%] | 2.1 |
+| C2: CaR | 2.8 [53%] | 9.7 [20%] | 21.9 [3%] | 1.7 |
+| C1: POMO + PIP | 5.9 [30%] | 12.2 [17%] | 24.1 [0%] | 1.6 |
+| C3: NeuOpt-lite | 5.5 [53%] | 22.0 [13%] | 81.6 [0%] | 0.6 |
+| POMO, no PIP (ablation) | 10.6 [20%] | 20.9 [10%] | 23.5 [3%] | 1.0 |
+| PyVRP (HGS, 1 s) | 11.8 [40%] | 29.4 [10%] | 49.9 [3%] | 1.0 |
+| Rollout (window order) | 12.0 [37%] | 18.2 [13%] | 40.9 [0%] | 0.2 |
+| Window order | 42.8 [13%] | 58.8 [0%] | 115.8 [0%] | 0.0 |
+| Nearest neighbour | 183.1 [0%] | 267.9 [0%] | 332.8 [0%] | 0.0 |
 
 What these show:
-- **The literature ranking holds among the learned methods.** CaR is best at every size, and its short
-  refinement improves on its own constructor by 2–3 points at every size, which is the central claim of
-  construct-and-refine.
-- **PIP masking helps inside the training range.** It roughly halves the gap at *n* = 7 and 10 (10.6 → 5.9 and
-  20.5 → 11.8), but not at *n* = 15, which is outside the sizes it was trained on.
-- **The improvement-only method does not generalise in size.** NeuOpt-lite is competitive at *n* = 7 but collapses
-  at *n* = 15: its fixed budget of 5*n* moves from a poor start cannot repair a 15-stop route.
-- **All three learned methods beat PyVRP here.** PyVRP is not a fair test of HGS on its own problem: it sees only
+- **Learned starting routes plus local search is the best method at every size:** 0.1%, 0.3% and 1.6% from the
+  reference. At *n* = 15 it is 3.5× closer than local search from window order (5.4%).
+- **Most of that gain comes from having several starts.** Four random starts reach almost the same quality (0.1, 0.4,
+  2.1%). What the learned starts add is **speed**: local search converges from them in about half the time (1.5 vs
+  2.7 s at *n* = 10, 6.4 vs 14.7 s at *n* = 15). Per instance at *n* = 15, the learned starts are better on 7% of
+  instances and worse on 23%, so the small difference in mean quality is not robust; the time saving is.
+- **One refined route is not enough.** Local search from CaR's single best route (1.3, 1.5, 4.5%) beats window
+  order + local search only at *n* = 15. Diverse starts matter more than one good start, which is CaR's own premise.
+- **Among the purely learned methods the literature ranking holds.** CaR is best at every size, and its refinement
+  improves on its own constructor by 2–3 points. PIP masking roughly halves POMO's gap inside the training range
+  (*n* = 7 and 10) but not at *n* = 15. NeuOpt-lite, an improvement-only method, collapses at *n* = 15.
+- **Every learned method beats PyVRP here**, but this is not a fair test of HGS on its own problem. PyVRP sees only
   per-leg HOS times and treats windows as hard, while our windows are soft and rests carry over between legs.
-  That mismatch is exactly what a simulator-trained method avoids.
-- **The strongest method is not learned.** Because the surrogate costs only 0.6 ms, a plain 2-opt + relocate local
-  search scored by the simulator reaches 0.3–1.6% at similar wall time. Learning wins at this level only when
-  evaluations are expensive, or as a source of starting routes for local search (the next experiment).
 - These instances are in a soft-window regime: even the optimal route is late by about 20 h in total at *n* = 7,
   because windows are drawn independently of any feasible order.
 
@@ -426,7 +432,8 @@ What these show:
 - **What learning buys depends on the level.** At the scheduling level, online lookahead is the most reliable
   gain and offline RL helps only with a representative training distribution. At the routing level the
   headroom over simple heuristics is large, and the published ranking of neural methods (CaR > PIP > plain POMO)
-  holds. But with a fast, accurate surrogate, simulator-scored local search is the method to beat (§6.6).
+  holds. With a fast, accurate surrogate, learning pays off as a source of diverse starting routes for search,
+  where it halves the time, rather than as a solver on its own (§6.6).
 - **Risk acts through the schedule, not the order.** Under our hazard model, safer routing means better-timed
   rests and road choice. This is a statement about the model family, to be re-checked with a fatigue-dominated
   hazard and a higher crash cost.
