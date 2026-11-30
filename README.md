@@ -336,7 +336,23 @@ time. We test two fixes with 3 seeds each:
 - **(b) mask the rests that can no longer qualify** (`EnvConfig(mask_dead_rest=True)`, off by default so all
   earlier results reproduce).
 
-**Table 5.** *Evaluation running; filled in from `results/{us_test,alcaraz}_eu_{mixlong,maskrest}*_eval.csv`.*
+**Table 5.** EU rules, PPO vs. the EU driver, mean over 3 seeds [range]; share of trips that time out, per seed.
+
+| Variant | US test: cost | US test: time-outs | Alcaraz: cost | Alcaraz: time-outs |
+|---|---|---|---|---|
+| Mixed PPO (Table 4) | **−3.3%** [−5.3, −0.4] | 0 / 0 / 2% | +16.7% [−7.8, +36.1] | 60 / 0 / 96% |
+| (a) oversample long trips | −2.0% [−2.2, −1.8] | 0 / 0 / 0% | +6.1% [−6.5, +28.8] | 100 / 1 / 2% |
+| (b) mask dead rests | −1.5% [−5.6, +2.7] | 0 / 0 / 0% | **±0.0%** [−3.5, +6.4] | **0 / 0 / 22%** |
+| Rollout (EU driver), for reference | −4.5% | 0% | −11.1% | 1% |
+
+- **Masking is the better fix.** On the long Alcaraz trips it brings the worst seed from +36% to +6% and
+  removes time-outs in two of three seeds. Oversampling long trips helps on average, but one seed still times
+  out on every trip.
+- **The mask costs nothing elsewhere.** The rule-following driver and rollout are unchanged under it
+  (−11.1% either way), so it removes only actions no sensible policy needs.
+- **Not fully solved.** One masked seed still times out on 22% of Alcaraz trips, and PPO under EU rules remains
+  less reliable than rollout. The remaining failure has not been diagnosed yet.
+
 
 ### 6.5 Phase B go/no-go: does the delivery order matter?
 

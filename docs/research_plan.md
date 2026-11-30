@@ -22,7 +22,7 @@ made to transfer. That changes the main claim of the project either way.
 | 3 | Observation features for trip length: deliveries left (absolute), hours to truncation | done |
 | 4 | Evaluate on held-out routes only: 12 US test routes and 19 Alcaraz routes, paired against the driver and rollout | done: PPO now matches or beats the driver in 5 of 6 settings (README) |
 | 5 | 3 training seeds per rule set, reported as mean ± spread | done; EU on long trips unstable (2 of 3 seeds time out) |
-| 6 | Fix EU long-trip instability (oversample long EU trips or mask non-qualifying 9 h rests), retrain EU | next |
+| 6 | Fix EU long-trip instability (oversample long EU trips or mask non-qualifying 9–10 h rests), retrain EU | done: the mask is the better fix (Alcaraz worst seed +36% → +6%); one seed still times out on 22% of trips (README Table 5) |
 
 Commands for step 4, after training:
 

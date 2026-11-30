@@ -1,0 +1,32 @@
+12 us routes x 20 seeds -> results/us_test_eu_maskrest_maskrest_eval.csv
+                              cost  cost_se  duration  late_hours  exp_accidents  mean_F_driving  truncated  illegal
+policy             rules                                                                                            
+ppo_s1             eu     6036.169  205.595    71.582       2.330          0.006           0.352      0.000      0.0
+rollout(eu_driver) eu     6108.900  218.576    73.332       4.279          0.005           0.312      0.000      0.0
+ppo_s0             eu     6298.399  229.502    73.503       4.334          0.006           0.353      0.000      0.0
+eu_driver          eu     6396.140  231.656    73.781       4.512          0.006           0.350      0.000      0.0
+ppo_s2             eu     6567.961  242.809    74.642       5.496          0.006           0.354      0.004      0.0
+12 us routes x 20 seeds -> results/us_test_eu_mixlong_eval.csv
+                              cost  cost_se  duration  late_hours  exp_accidents  mean_F_driving  truncated  illegal
+policy             rules                                                                                            
+rollout(eu_driver) eu     6108.900  218.576    73.332       4.279          0.005           0.312        0.0      0.0
+ppo_s2             eu     6252.618  220.882    72.918       3.446          0.006           0.350        0.0      0.0
+ppo_s1             eu     6266.855  221.461    73.355       3.725          0.006           0.352        0.0      0.0
+ppo_s0             eu     6278.527  223.255    73.060       3.437          0.006           0.355        0.0      0.0
+eu_driver          eu     6396.140  231.656    73.781       4.512          0.006           0.350        0.0      0.0
+19 alcaraz routes x 20 seeds -> results/alcaraz_eu_maskrest_maskrest_eval.csv
+                               cost  cost_se  duration  late_hours  exp_accidents  mean_F_driving  truncated  illegal
+policy             rules                                                                                             
+rollout(eu_driver) eu     11204.940   75.053   161.886       1.346          0.009           0.287      0.008      0.0
+ppo_s0             eu     12156.291   90.493   158.699       3.731          0.012           0.335      0.000      0.0
+ppo_s1             eu     12215.281   91.111   159.823       4.097          0.012           0.331      0.003      0.0
+eu_driver          eu     12598.001   80.482   160.800       4.968          0.015           0.340      0.000      0.0
+ppo_s2             eu     13401.845  156.210   173.132       2.104          0.011           0.327      0.216      0.0
+19 alcaraz routes x 20 seeds -> results/alcaraz_eu_mixlong_eval.csv
+                               cost  cost_se  duration  late_hours  exp_accidents  mean_F_driving  truncated  illegal
+policy             rules                                                                                             
+rollout(eu_driver) eu     11204.250   74.991   161.867       1.346          0.009           0.287      0.008      0.0
+ppo_s1             eu     11774.608   74.608   161.288       1.290          0.012           0.330      0.005      0.0
+ppo_s2             eu     12101.226   98.366   156.433       1.526          0.015           0.338      0.021      0.0
+eu_driver          eu     12598.001   80.482   160.800       4.968          0.015           0.340      0.000      0.0
+ppo_s0             eu     16228.027   49.044   182.598       0.488          0.009           0.347      1.000      0.0
