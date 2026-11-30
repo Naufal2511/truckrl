@@ -139,12 +139,18 @@ are masked.
 
 **Fatigue** builds while driving, working or idling, by a factor of 1.3 at night, and recovers with rest:
 
-$$F \leftarrow F + (1-F)\left(1-e^{-a\,\Delta t}\right),\quad a_\text{drive}=0.10,\ a_\text{work}=0.05,\ a_\text{idle}=0.03\ \text{h}^{-1};
-\qquad F \leftarrow F\,e^{-b\,r},\ b=0.3 .$$
+```math
+\begin{aligned}
+\text{work:}\quad & F \leftarrow F + (1-F)\left(1-e^{-a\,\Delta t}\right), && a_{\text{drive}}=0.10,\; a_{\text{work}}=0.05,\; a_{\text{idle}}=0.03\ \text{h}^{-1} \\
+\text{rest:}\quad & F \leftarrow F\,e^{-b\,r}, && b=0.3\ \text{h}^{-1}
+\end{aligned}
+```
 
 **Crash hazard** per driving hour, integrated in 15-minute substeps:
 
-$$\lambda(t) = \lambda_0 \cdot \rho_\text{road} \cdot e^{\kappa F(t)} \cdot m_\text{night}(t,\text{lit}) \cdot m_\text{traffic}(t).$$
+```math
+\lambda(t) = \lambda_0 \cdot \rho_{\text{road}} \cdot e^{\kappa F(t)} \cdot m_{\text{night}}(t,\text{lit}) \cdot m_{\text{traffic}}(t)
+```
 
 The *combined* model is the default. The `fatigue`, `night`, `traffic` and `flat` variants switch individual
 factors off, so conclusions can be reported across the whole model family. A crash costs $C_A$ and adds a delay
@@ -152,9 +158,14 @@ of 1 h + Exp(mean 2 h).
 
 **Cost** (to be minimised):
 
-$$c = 40\,\$/\text{h} \cdot \text{time} + 0.6\,\$/\text{km} \cdot \text{distance}
-+ \underbrace{300\,\$ \cdot \#\text{late stops} + 100\,\$/\text{h} \cdot \text{lateness}}_\text{soft time windows}
-+ C_A \cdot \Pr(\text{crash}).$$
+```math
+c \;=\; 40\,\tfrac{\text{USD}}{\text{h}} \cdot \text{time}
+\;+\; 0.6\,\tfrac{\text{USD}}{\text{km}} \cdot \text{distance}
+\;+\; \underbrace{300\,\text{USD} \cdot N_{\text{late}} \;+\; 100\,\tfrac{\text{USD}}{\text{h}} \cdot \text{lateness}}_{\text{soft time windows}}
+\;+\; C_A \cdot \Pr(\text{crash})
+```
+
+where $N_{\text{late}}$ is the number of stops reached after their window closes.
 
 The crash term is charged in expectation per segment, a Rao-Blackwellised signal with the same mean and far
 less variance than sampling rare crashes. Crashes are still sampled for their delay.
@@ -171,7 +182,7 @@ Not modelled: sleeper-berth splits, the EU 15+30 split break, weekly limits.
 
 **Default magnitudes** (rough, and swept rather than trusted). The large-truck crash rate is about 1.7
 police-reported crashes per million miles, roughly $10^{-4}$ per driving hour, so $\lambda_0 = 4\cdot10^{-5}$ and
-the multipliers bring the average back to about $10^{-4}$. $C_A = \$200\text{k}$ is the order of FMCSA per-crash
+the multipliers bring the average back to about $10^{-4}$. $C_A$ = USD 200k is the order of FMCSA per-crash
 cost estimates. With $\kappa = 3$, a driver 11 h behind the wheel ($F\approx0.67$) is about 7× riskier.
 
 ### 3.1 The routing extension (Phase B)
