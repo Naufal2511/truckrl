@@ -8,3 +8,4 @@ data/raw/
 results/phaseb_gonogo_*.csv
 .DS_Store
 *.pdf
+truck/

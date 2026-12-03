@@ -4,10 +4,12 @@
       model -- the best H should be interior (not 4 h, not never).
   E2  Solver comparison on held-out instances:
         none: never-rest, fixed-H, rollout(fixed-8), DP (aggregated optimum), PPO
-        us/eu: regulation driver, rollout(regulation driver), PPO (if trained)
+        us/eu: regulation driver, rollout(regulation driver), PPO (if trained),
+               DP under the rule set with --dp-rules us,eu (clocks on a coarser grid)
 
     python scripts/run_experiments.py --quick        # minutes, for a smoke test
     python scripts/run_experiments.py                # full basic run
+    python scripts/run_experiments.py --skip-e1 --dp-rules none,us,eu   # + DP under US/EU rules
 """
 from __future__ import annotations
 
@@ -69,7 +71,8 @@ def dp_eval(sim: Simulator, runs: int, grid: Grid, idx: int) -> pd.DataFrame:
         solver = DPSolver(sim, grid)
         t = time.time()
         v0 = solver.value(sim.reset())
-        df = evaluate(lambda: DPPolicy(solver), [sim], runs, name="dp")
+        # same seeds as the other policies on this instance (common random numbers)
+        df = evaluate(lambda: DPPolicy(solver), [sim], runs, seed=12345 + idx, name="dp")
         df["dp_v0"] = v0
         df["dp_states"] = len(solver.V)
         df["dp_seconds"] = time.time() - t
@@ -119,12 +122,27 @@ def e2_job(args):
     return pd.concat(dfs)
 
 
+def dp_job(args):
+    """DP under a rule set. The regulation clocks are part of the state, so they are snapped
+    to a coarser grid (dclock h, dkm km) to keep the state space at a few million states."""
+    rules, idx, runs, deliveries, dclock = args
+    sim = test_sims(rules, idx + 1, deliveries)[idx]
+    df = dp_eval(sim, runs, Grid(dt=0.5, dF=0.04, dclock=dclock, dkm=10.0), idx)
+    df["policy"] = "dp_approx"      # the coarse clock grid makes this an approximation, not the optimum
+    return df
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--quick", action="store_true")
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--deliveries", type=int, default=3)
+    p.add_argument("--skip-e1", action="store_true", help="reuse results/e1_fixed_rules.csv")
+    p.add_argument("--dp-rules", default="none", help='rule sets to solve by DP, e.g. "none,us,eu"')
+    p.add_argument("--dp-clock", type=float, default=1.0, help="DP grid step (h) for the regulation clocks")
+    p.add_argument("--dp-workers", type=int, default=3, help="parallel DP jobs under rules (memory-bound)")
     a = p.parse_args()
+    dp_rules = [r for r in a.dp_rules.split(",") if r]
     q = a.quick
     n_inst = 3 if q else 8
     runs = 10 if q else 40
@@ -135,9 +153,12 @@ def main():
 
     with ProcessPoolExecutor(a.workers) as ex:
         # E1
-        jobs = [(m, n_inst, runs, a.deliveries) for m in ("combined", "fatigue", "night", "traffic", "flat")]
-        e1 = pd.concat(ex.map(e1_job, jobs))
-        e1.to_csv(OUT / "e1_fixed_rules.csv", index=False)
+        if a.skip_e1:
+            e1 = pd.read_csv(OUT / "e1_fixed_rules.csv")
+        else:
+            jobs = [(m, n_inst, runs, a.deliveries) for m in ("combined", "fatigue", "night", "traffic", "flat")]
+            e1 = pd.concat(ex.map(e1_job, jobs))
+            e1.to_csv(OUT / "e1_fixed_rules.csv", index=False)
         tab = e1.groupby(["accident_model", "policy"]).cost.mean().unstack()
         print("\nE1  mean cost of fixed rest rules (phase 1, no regulation)\n", tab.round(0).to_string())
         print("best H per accident model:", tab.idxmin(axis=1).to_dict())
@@ -147,8 +168,13 @@ def main():
         for rules in ("none", "us", "eu"):
             ppo = f"results/models/ppo_{rules}_combined_s0.zip"
             for i in range(n_inst):
-                jobs.append((rules, i, runs, rollout_runs, a.deliveries, n_sims, rules == "none", ppo))
+                jobs.append((rules, i, runs, rollout_runs, a.deliveries, n_sims,
+                             rules == "none" and "none" in dp_rules, ppo))
         e2 = pd.concat(ex.map(e2_job, jobs))
+    dp_jobs = [(r, i, runs, a.deliveries, a.dp_clock) for r in dp_rules if r != "none" for i in range(n_inst)]
+    if dp_jobs:
+        with ProcessPoolExecutor(a.dp_workers) as ex:
+            e2 = pd.concat([e2, *ex.map(dp_job, dp_jobs)])
     e2.to_csv(OUT / "e2_solvers.csv", index=False)
     summ = summarize(e2)
     print("\nE2  solver comparison\n", summ.round(4).to_string())

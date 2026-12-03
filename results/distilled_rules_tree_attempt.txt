@@ -1,0 +1,71 @@
+== none rules: 2173 decisions from rollout over PPO on training instances; agreement with rollout 52.9% (train), 44.3% (test); rest lengths used: {'short rest': 2.0, 'long rest': 9.0}
+|--- on_duty_since_rest <= 14.7
+|   |--- hour_of_day <= 8.3
+|   |   |--- at_customer <= 0.5
+|   |   |   |--- class: continue
+|   |   |--- at_customer >  0.5
+|   |   |   |--- class: short rest
+|   |--- hour_of_day >  8.3
+|   |   |--- hour_of_day <= 16.2
+|   |   |   |--- class: break
+|   |   |--- hour_of_day >  16.2
+|   |   |   |--- class: continue
+|--- on_duty_since_rest >  14.7
+|   |--- on_duty_since_rest <= 21.9
+|   |   |--- drive_since_break <= 0.5
+|   |   |   |--- class: long rest
+|   |   |--- drive_since_break >  0.5
+|   |   |   |--- class: long rest
+|   |--- on_duty_since_rest >  21.9
+|   |   |--- drive_since_rest <= 10.6
+|   |   |   |--- class: continue
+|   |   |--- drive_since_rest >  10.6
+|   |   |   |--- class: long rest
+
+== us rules: 2091 decisions from rollout over PPO on training instances; agreement with rollout 27.4% (train), 19.6% (test); rest lengths used: {'short rest': 2.0, 'long rest': 10.0}
+|--- on_duty_since_rest <= 13.8
+|   |--- hour_of_day <= 8.9
+|   |   |--- drive_since_rest <= 1.6
+|   |   |   |--- class: short rest
+|   |   |--- drive_since_rest >  1.6
+|   |   |   |--- class: continue
+|   |--- hour_of_day >  8.9
+|   |   |--- drive_since_rest <= 4.8
+|   |   |   |--- class: break
+|   |   |--- drive_since_rest >  4.8
+|   |   |   |--- class: long rest
+|--- on_duty_since_rest >  13.8
+|   |--- at_customer <= 0.5
+|   |   |--- hour_of_day <= 1.0
+|   |   |   |--- class: long rest
+|   |   |--- hour_of_day >  1.0
+|   |   |   |--- class: long rest
+|   |--- at_customer >  0.5
+|   |   |--- drive_since_rest <= 7.3
+|   |   |   |--- class: continue
+|   |   |--- drive_since_rest >  7.3
+|   |   |   |--- class: short rest
+
+== eu rules: 2183 decisions from rollout over PPO on training instances; agreement with rollout 83.2% (train), 78.4% (test); rest lengths used: {'short rest': 2.0, 'long rest': 9.0}
+|--- on_duty_since_rest <= 13.0
+|   |--- on_duty_since_rest <= 0.0
+|   |   |--- hour_of_day <= 8.2
+|   |   |   |--- class: short rest
+|   |   |--- hour_of_day >  8.2
+|   |   |   |--- class: continue
+|   |--- on_duty_since_rest >  0.0
+|   |   |--- drive_since_break <= 4.5
+|   |   |   |--- class: continue
+|   |   |--- drive_since_break >  4.5
+|   |   |   |--- class: break
+|--- on_duty_since_rest >  13.0
+|   |--- drive_since_break <= 3.0
+|   |   |--- at_customer <= 0.5
+|   |   |   |--- class: long rest
+|   |   |--- at_customer >  0.5
+|   |   |   |--- class: continue
+|   |--- drive_since_break >  3.0
+|   |   |--- hour_of_day <= 19.6
+|   |   |   |--- class: short rest
+|   |   |--- hour_of_day >  19.6
+|   |   |   |--- class: long rest
