@@ -73,6 +73,8 @@ federal truck-parking data.
 | Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution**: from +13…+68% to −8…0% | §6.3, Table 4 |
 | How close is learning to the optimum on small trips? | Rollout over PPO is 3.6% from the DP optimum (PPO alone: 9.0%) | §6.2, Table 2 |
 | How far are the US and EU rule-following drivers from the best possible driving? | **About 14–15% above the no-rules optimum.** Under the same rules, our rollout recovers about half (US) or a third (EU) of that gap | §6.2, Table 2b |
+| How far are the drivers from the best cost/risk trade-off? | **Mainly in risk**: at the same operating cost, about 40% fewer crashes are possible. Our rollout cuts the excess risk from 64–78% to 24–33% | §6.2c, Fig. 2c |
+| Do the conclusions hold for every crash-risk model? | Rollout beats the drivers under all five; the size of the gap, the US/EU ranking and the "break every 2 h" rule depend on risk being fatigue-driven | §6.2d, Table 2f |
 | What does our policy do differently, in words? | **Stops sooner and more often**: rests after ~5 h of driving instead of ~9.5 h, plus short naps and extra breaks. Under US rules, "a 30-min break every 2 h of driving" alone gets −4.8% (80% of rollout's gain) | §6.2b, Tables 2c–2d |
 | Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.5, Table 6 |
 | Does crash risk change the best order? | **Rarely**: same order in 60–100% of instances, ≤ 6% cost difference | §6.5, Table 6 |
@@ -424,6 +426,62 @@ chosen on 8 separate training instances and then tested on the E2 instances, pai
   "keep driving"; with balanced class weights it rests so often that most trips time out
   (`results/rest_patterns_tree_attempt.log`).
 
+### 6.2c The cost vs. crash-risk frontier (RQ1)
+
+The literature review planned to trace this frontier with constrained RL. On these instances the no-rules DP is
+exact and takes about 11 s, so we trace it directly: solve DP for crash costs C_A from USD 0 to 3.2M and record
+each DP policy's operating cost (time + distance + lateness) and expected crashes (`scripts/frontier.py`). Every
+policy from Table 2 is then placed against it.
+
+<p align="center"><img src="results/frontier.png" width="80%" alt="Operating cost versus expected crashes: the DP frontier and every policy"><br>
+<em>Figure 2c. The best possible trade-off without rules (green), and every policy at C_A = USD 200k.</em></p>
+
+**Table 2e.** Distance to the frontier, using only the DP points (conservative, no interpolation).
+
+| Rules | Policy | Crashes / 1000 trips | Operating cost | Lowest crash rate at no higher cost | Excess risk | Excess cost at no higher risk |
+|---|---|---:|---:|---:|---:|---:|
+| US | US driver | 4.02 | $2,308 | 2.25 | **+78%** | +2.8% |
+| US | PPO | 3.63 | $2,311 | 2.25 | +61% | +2.9% |
+| US | **Rollout over PPO** | 2.62 | $2,402 | 1.97 | **+33%** | +7.0% |
+| EU | EU driver | 3.22 | $2,449 | 1.97 | **+64%** | +9.1% |
+| EU | PPO | 3.05 | $2,391 | 1.97 | +55% | +6.5% |
+| EU | **Rollout over PPO** | 2.44 | $2,472 | 1.97 | **+24%** | +10.1% |
+| none | Rest every 8 h | 3.54 | $2,388 | 1.97 | +80% | +6.4% |
+| none | **Rollout over PPO** | 2.52 | $2,299 | 2.25 | +12% | +2.4% |
+
+- **The rule-following drivers are inefficient mainly in risk, not in time.** For the same operating cost, a
+  schedule with about 40% fewer expected crashes exists (US: 2.25 instead of 4.02 per 1000 trips; EU: 1.97
+  instead of 3.22). For the same risk, they pay only 3–9% more in operating cost.
+- **Our policy closes most of the risk gap.** Rollout over PPO cuts the excess risk from 78% to 33% (US) and
+  from 64% to 24% (EU), paying for it with some operating cost; at C_A = USD 200k this is still the lowest total
+  cost (Table 2).
+- **The frontier is flat, then steep.** Going from 5.2 to 2.3 crashes per 1000 trips costs almost nothing
+  (DP at C_A = 0 vs 25k); below about 2 crashes per 1000 trips, each further reduction costs a lot.
+
+### 6.2d Robustness across the crash-hazard family (RQ4)
+
+The same comparison under all five hazard models (`scripts/robustness.py`). PPO was trained only on the
+combined model, so this check uses rollout over the rule-following drivers instead of rollout over PPO.
+
+**Table 2f.** Paired gaps (95% CI). "vs. optimum" is the no-rules DP optimum under the same hazard model.
+
+| Hazard model | US driver vs. optimum | EU driver vs. optimum | Rollout vs. US driver | Rollout vs. EU driver | "US + break every 2 h" vs. US driver |
+|---|---|---|---|---|---|
+| combined (default) | +14.8% ± 0.9 | +14.1% ± 1.5 | −5.4% ± 0.8 | −3.7% ± 1.5 | **−4.8% ± 0.3** |
+| fatigue only | +15.1% ± 0.9 | +15.4% ± 1.4 | −3.8% ± 1.0 | −3.7% ± 1.5 | **−4.3% ± 0.3** |
+| traffic | +11.4% ± 0.9 | +16.1% ± 1.4 | −1.9% ± 1.0 | −3.8% ± 1.6 | +0.5% ± 0.2 |
+| night | +4.0% ± 0.8 | +9.9% ± 1.5 | −0.6% ± 0.3 | −2.1% ± 1.5 | +0.8% ± 0.2 |
+| flat | +2.9% ± 0.8 | +8.0% ± 1.4 | −0.6% ± 0.5 | −1.9% ± 1.5 | +0.6% ± 0.2 |
+
+- **Holds across the family:** rollout beats the rule-following driver under every hazard model and both rule
+  sets, and the rule-following drivers are always above the no-rules optimum.
+- **Depends on the model:** the size of the gap. It is 11–16% when crash risk depends on fatigue or traffic, and
+  3–10% when it does not.
+- **US vs. EU:** tied when risk depends on fatigue; otherwise the US driver is closer to the optimum, because the
+  EU's extra breaks and longer rests cost time without lowering a risk that does not depend on fatigue.
+- **"Break every 2 h" helps only when crash risk depends on fatigue** (−4.8% and −4.3%). Under the night, traffic
+  and flat models it costs 0.5–0.8%. So it is a conclusion about fatigue-driven risk, not a general one.
+
 ### 6.3 Transfer to real routes
 
 **Table 3.** Rollout and PPO trained on synthetic 3-delivery trips only. Paired difference vs. the rule-based driver.
@@ -592,6 +650,8 @@ git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-r
 | Result | Command |
 |---|---|
 | PPO models (Tables 2–3) | `for r in none us eu; do .venv/bin/python scripts/train_ppo.py --rules $r --steps 400000; done` |
+| Frontier (Fig. 2c, Table 2e) | `scripts/frontier.py` (about 2 min; `--replot` redraws from `results/frontier.csv`) |
+| Robustness (Table 2f) | `scripts/robustness.py` (about 5 min) |
 | Rest patterns and the simple rule (Fig. 2b, Tables 2c–2d) | `scripts/rest_patterns.py` (about 15 min), then `scripts/rule_search.py` (under a minute); both need the PPO models and `results/e2_solvers.csv` |
 | E1, E2 (Fig. 1–2, Tables 2, 2b) | `.venv/bin/python scripts/run_experiments.py` (`--quick` for a smoke test); `scripts/plot_results.py`. The committed results also ran approximate DP under US rules: `run_experiments.py --skip-e1 --dp-rules none,us --dp-clock 1.0 --dp-workers 3` (about 80 min on 8 cores, 17 GB) |
 | Table 3 | `scripts/eval_us_routes.py --source alcaraz --rollout`; `scripts/eval_us_routes.py --split all --rollout` |

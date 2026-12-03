@@ -1,0 +1,29 @@
+rules policy     C_A  op_cost  op_se  crash_per_1000  crash_se  duration  late_h   n
+ none     dp       0  2230.64  24.45            5.20      0.12     36.76    0.00 320
+ none     dp   25000  2248.21  24.46            2.33      0.03     36.75    0.01 320
+ none     dp   50000  2244.86  24.42            2.31      0.03     36.73    0.00 320
+ none     dp  100000  2249.42  24.45            2.29      0.03     36.78    0.00 320
+ none     dp  200000  2260.82  24.97            2.25      0.03     37.06    0.00 320
+ none     dp  400000  2347.68  25.99            1.97      0.03     38.35    0.00 320
+ none     dp  800000  2500.43  28.37            1.71      0.02     39.98    0.00 320
+ none     dp 1600000  2606.78  30.83            1.62      0.02     41.24    0.01 320
+ none     dp 3200000  2681.72  31.55            1.61      0.02     41.81    0.03 320
+
+extra operating cost over the frontier at the same crash rate:
+ rules             policy  crash_per_1000  op_cost  frontier_op_cost  extra_op_cost_pct
+   eu                ppo            3.05  2391.47           2243.78               6.58
+   eu          eu_driver            3.22  2448.79           2242.77               9.19
+   eu rollout(eu_driver)            2.49  2462.59           2247.21               9.58
+   eu       rollout(ppo)            2.44  2472.39           2247.53              10.00
+ none                 dp            2.25  2260.82           2260.82               0.00
+ none            fixed11            4.90  2233.05           2232.49               0.03
+ none                ppo            3.56  2244.64           2240.69               0.18
+ none       rollout(ppo)            2.52  2298.99           2247.04               2.31
+ none             fixed8            3.54  2388.04           2240.82               6.57
+ none    rollout(fixed8)            2.46  2402.80           2247.42               6.91
+ none         never_rest            6.75  2228.75               NaN                NaN
+   us          us_driver            4.02  2307.98           2237.88               3.13
+   us                ppo            3.63  2310.56           2240.27               3.14
+   us       rollout(ppo)            2.62  2402.28           2246.43               6.94
+   us rollout(us_driver)            2.64  2416.34           2246.35               7.57
+truck/bin/python scripts/frontier.py  659.13s user 36.49s system 735% cpu 1:34.64 total
