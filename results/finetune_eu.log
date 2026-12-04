@@ -1,0 +1,35 @@
+start ppo_eu_combined_s0.zip: validation cost 3376.7
+rules=eu  lr=3e-05  steps=100000  val_cost=3380  vs_start=0.09513  ci=0.1995
+rules=eu  lr=3e-05  steps=200000  val_cost=3372  vs_start=-0.1374  ci=0.235
+rules=eu  lr=3e-05  steps=300000  val_cost=3359  vs_start=-0.5114  ci=0.6426
+rules=eu  lr=3e-05  steps=400000  val_cost=3355  vs_start=-0.6335  ci=0.8605
+rules=eu  lr=3e-05  steps=500000  val_cost=3355  vs_start=-0.6281  ci=0.864
+rules=eu  lr=3e-05  steps=600000  val_cost=3355  vs_start=-0.6278  ci=0.8602
+rules=eu  lr=3e-05  steps=700000  val_cost=3358  vs_start=-0.5464  ci=0.6796
+rules=eu  lr=3e-05  steps=800000  val_cost=3357  vs_start=-0.569  ci=0.7522
+rules=eu  lr=3e-05  steps=900000  val_cost=3357  vs_start=-0.5712  ci=1.043
+rules=eu  lr=3e-05  steps=1000000  val_cost=3358  vs_start=-0.5447  ci=1.072
+rules=eu  lr=3e-05  steps=1007616  val_cost=3358  vs_start=-0.5447  ci=1.072
+rules=eu  lr=0.0001  steps=100000  val_cost=3376  vs_start=-0.02376  ci=0.04662
+rules=eu  lr=0.0001  steps=200000  val_cost=3367  vs_start=-0.2983  ci=0.5567
+rules=eu  lr=0.0001  steps=300000  val_cost=3355  vs_start=-0.6521  ci=0.8682
+rules=eu  lr=0.0001  steps=400000  val_cost=3358  vs_start=-0.5607  ci=0.6834
+rules=eu  lr=0.0001  steps=500000  val_cost=3356  vs_start=-0.6146  ci=0.7284
+rules=eu  lr=0.0001  steps=600000  val_cost=3363  vs_start=-0.3939  ci=0.6454
+rules=eu  lr=0.0001  steps=700000  val_cost=3357  vs_start=-0.5849  ci=0.6621
+rules=eu  lr=0.0001  steps=800000  val_cost=3360  vs_start=-0.4831  ci=0.6185
+rules=eu  lr=0.0001  steps=900000  val_cost=3357  vs_start=-0.5791  ci=0.676
+rules=eu  lr=0.0001  steps=1000000  val_cost=3357  vs_start=-0.5901  ci=0.6727
+rules=eu  lr=0.0001  steps=1007616  val_cost=3357  vs_start=-0.5901  ci=0.6727
+rules=eu  lr=0.0003  steps=100000  val_cost=3382  vs_start=0.1619  ci=0.451
+rules=eu  lr=0.0003  steps=200000  val_cost=3370  vs_start=-0.2024  ci=0.2874
+rules=eu  lr=0.0003  steps=300000  val_cost=3358  vs_start=-0.5522  ci=0.6812
+rules=eu  lr=0.0003  steps=400000  val_cost=3354  vs_start=-0.6574  ci=0.8788
+rules=eu  lr=0.0003  steps=500000  val_cost=3358  vs_start=-0.5637  ci=0.6389
+rules=eu  lr=0.0003  steps=600000  val_cost=3365  vs_start=-0.3483  ci=0.4562
+rules=eu  lr=0.0003  steps=700000  val_cost=3355  vs_start=-0.6411  ci=0.7719
+rules=eu  lr=0.0003  steps=800000  val_cost=3349  vs_start=-0.8093  ci=0.783
+rules=eu  lr=0.0003  steps=900000  val_cost=3351  vs_start=-0.762  ci=0.7796
+rules=eu  lr=0.0003  steps=1000000  val_cost=3340  vs_start=-1.083  ci=0.9753
+rules=eu  lr=0.0003  steps=1007616  val_cost=3342  vs_start=-1.025  ci=0.97
+kept lr=0.0003 after 1000000 steps: -1.08% ± 0.98 vs the start on validation -> results/models/ft_eu_combined.zip

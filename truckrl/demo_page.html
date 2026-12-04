@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>truckrl demo: fatigue-aware driving under hours-of-service rules</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f5f6f8; --surface-1: #ffffff; --surface-2: #eef0f3; --border: #e1e4e8; --grid: #e8eaed;
+  --text-primary: #191919; --text-secondary: #5c636d; --text-tertiary: #868d96;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+  --act-rest: #4a5260; --act-break: #9aa1ab; --act-work: #c9ced5; --act-wait: #e4e7eb; --act-crash: #dc3c3d;
+  --night: rgba(40, 52, 120, 0.085); --night-strong: #2b3450; --day-strong: #f3d98b;
+  --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --warning-text: #8a5a00; --critical: #dc3c3d; --critical-text: #b42324;
+  --track: #d5d9df; --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+  --tile-filter: saturate(.55) contrast(.95); --road: #6b7280; --night-tiles: brightness(.72) sepia(.25) hue-rotate(185deg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface-0: #111214; --surface-1: #191919; --surface-2: #232427; --border: #2e3034; --grid: #2a2c30;
+    --text-primary: #efefef; --text-secondary: #a4a9b1; --text-tertiary: #7b818a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --act-rest: #b3bac4; --act-break: #737a85; --act-work: #4b515a; --act-wait: #303338; --act-crash: #eb6263;
+    --night: rgba(140, 160, 255, 0.075); --night-strong: #1d2338; --day-strong: #6b5a24;
+    --good-text: #4cd264; --warning-text: #fbb315; --critical-text: #ff7b7c; --track: #3a3d42;
+    --shadow: 0 1px 2px rgba(0,0,0,.4);
+    --tile-filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.5); --road: #9aa1ab; --night-tiles: brightness(.6);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #111214; --surface-1: #191919; --surface-2: #232427; --border: #2e3034; --grid: #2a2c30;
+  --text-primary: #efefef; --text-secondary: #a4a9b1; --text-tertiary: #7b818a;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --act-rest: #b3bac4; --act-break: #737a85; --act-work: #4b515a; --act-wait: #303338; --act-crash: #eb6263;
+  --night: rgba(140, 160, 255, 0.075); --night-strong: #1d2338; --day-strong: #6b5a24;
+  --good-text: #4cd264; --warning-text: #fbb315; --critical-text: #ff7b7c; --track: #3a3d42;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --tile-filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.88) saturate(.5); --road: #9aa1ab; --night-tiles: brightness(.6);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px 48px; }
+h1 { font-size: 22px; line-height: 1.25; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 0 0 2px; font-weight: 650; }
+.sub { color: var(--text-secondary); }
+.small { font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+
+/* header + controls */
+header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--surface-0) 92%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); margin: 0 -20px 16px; padding: 14px 20px 12px; }
+.title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.trip-line { margin-top: 3px; color: var(--text-secondary); font-size: 13px; }
+.controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+button, select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; height: 34px; padding: 0 12px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--text-tertiary); }
+button:focus-visible, select:focus-visible, .scrub:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+button.play { width: 92px; font-weight: 600; background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+.clock { display: flex; align-items: center; gap: 8px; min-width: 168px; font-weight: 600; font-size: 15px; }
+.clock svg { width: 22px; height: 22px; }
+.scrub { position: relative; flex: 1; height: 34px; cursor: pointer; touch-action: none; border-radius: 8px; }
+.scrub-track { position: absolute; left: 0; right: 0; top: 11px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+.scrub-track .seg { position: absolute; top: 0; bottom: 0; }
+.scrub-fill { position: absolute; left: 0; top: 11px; height: 12px; border-radius: 6px 0 0 6px; background: color-mix(in srgb, var(--text-primary) 22%, transparent); pointer-events: none; }
+.scrub-knob { position: absolute; top: 5px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px; background: var(--text-primary); pointer-events: none; }
+.scrub-tick { position: absolute; top: 25px; font-size: 10px; color: var(--text-tertiary); transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
+.theme { width: 34px; padding: 0; }
+
+/* intro */
+.intro { padding: 14px 18px; margin-bottom: 16px; display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center; }
+.intro p { margin: 0; color: var(--text-secondary); max-width: 860px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 12px; color: var(--text-secondary); }
+.legend .k { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.sw.line { height: 3px; border-radius: 2px; width: 16px; }
+
+/* lanes */
+.lane { display: grid; grid-template-columns: 250px 1fr; gap: 6px 22px; padding: 14px 18px 12px; margin-bottom: 12px; }
+.lane-head { grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lane-title { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15px; }
+.lane-title .sw { width: 14px; height: 14px; border-radius: 4px; }
+.ours { font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary);
+  border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
+.lane-desc { color: var(--text-secondary); font-size: 12px; }
+.status { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; font-size: 12.5px; font-weight: 600;
+  background: var(--surface-2); border-radius: 999px; padding: 3px 10px 3px 8px; }
+.status .dot { width: 9px; height: 9px; border-radius: 50%; }
+.ticker { list-style: none; margin: 2px 0 0; padding: 0; font-size: 12px; color: var(--text-secondary); min-height: 52px; }
+.ticker li { display: flex; gap: 8px; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticker li time { color: var(--text-tertiary); min-width: 86px; }
+.ticker li.fresh { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { background: color-mix(in srgb, var(--warning) 45%, transparent); color: var(--text-primary); } 100% { background: transparent; } }
+.track { width: 100%; height: 100px; display: block; overflow: visible; }
+.track .nightbg { fill: transparent; transition: fill .6s; }
+#lanes.night .track .nightbg { fill: var(--night); }
+.track .base { stroke: var(--track); stroke-width: 4; stroke-linecap: round; }
+.track .prog { stroke-width: 4; stroke-linecap: round; }
+.track .stop-dot { fill: var(--surface-1); stroke: var(--text-tertiary); stroke-width: 2; }
+.track .stop-dot.served { stroke: var(--text-primary); }
+.track .stop-name { font-size: 12px; font-weight: 600; fill: var(--text-primary); }
+.track .stop-win { font-size: 11px; fill: var(--text-tertiary); }
+.track .badge { font-size: 11px; font-weight: 650; }
+.track .badge.good { fill: var(--good-text); } .track .badge.bad { fill: var(--critical-text); }
+.truck .wheel { fill: var(--text-primary); }
+.truck .win { fill: var(--surface-1); opacity: .9; }
+.truck.moving .bob { animation: bob .35s ease-in-out infinite alternate; }
+@keyframes bob { from { transform: translateY(0); } to { transform: translateY(-1.2px); } }
+.zz { font-size: 13px; font-weight: 700; fill: var(--text-secondary); }
+.truck.resting .zz { animation: zz 1.6s ease-in-out infinite; }
+@keyframes zz { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -10px); } }
+.crash-mark { fill: var(--act-crash); }
+.lane-stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr; gap: 14px; align-items: start; }
+.stat-label { font-size: 11px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.stat-value { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.stat-sub { font-size: 11.5px; color: var(--text-secondary); }
+.meter { height: 8px; border-radius: 4px; background: var(--surface-2); margin: 6px 0 4px; overflow: hidden; }
+.meter-fill { height: 100%; border-radius: 4px; transition: background-color .3s; }
+.lvl { font-weight: 650; }
+.lvl.good { color: var(--good-text); } .lvl.warn { color: var(--warning-text); } .lvl.bad { color: var(--critical-text); }
+
+/* charts */
+.chart-card { padding: 14px 18px 10px; margin-bottom: 12px; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.chart { width: 100%; position: relative; }
+.chart svg { display: block; overflow: visible; }
+.axis text, .tick text { font-size: 11px; fill: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.nightband { fill: var(--night); }
+.series-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.cursor { stroke: var(--text-primary); stroke-width: 1.5; }
+.hoverline { stroke: var(--text-tertiary); stroke-width: 1; stroke-dasharray: none; }
+.enddot { stroke: var(--surface-1); stroke-width: 2; }
+.rowlabel { font-size: 12px; font-weight: 600; fill: var(--text-primary); }
+.rowsub { font-size: 11px; fill: var(--text-tertiary); }
+.blk { stroke: var(--surface-1); stroke-width: 1; }
+.win-rect { fill: color-mix(in srgb, var(--good) 14%, transparent); stroke: color-mix(in srgb, var(--good) 55%, transparent); stroke-width: 1; }
+.tooltip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.14); padding: 8px 10px; font-size: 12px; min-width: 160px; display: none; }
+.tooltip .tt-title { font-weight: 650; margin-bottom: 4px; }
+.tooltip .row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.tooltip .row span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* results */
+.results { padding: 16px 18px; margin-bottom: 12px; transition: opacity .4s; }
+.results.locked .reveal { filter: blur(5px); opacity: .45; pointer-events: none; user-select: none; }
+.results .unlock { display: none; }
+.results.locked .unlock { display: inline-flex; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
+.tile { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; position: relative; }
+.tile.best::after { content: "Lowest cost"; position: absolute; top: 10px; right: 12px; font-size: 10px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; }
+.tile .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.tile dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 8px 0 0; font-size: 12.5px; }
+.tile dt { color: var(--text-secondary); } .tile dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.delta { font-size: 12.5px; font-weight: 600; }
+.delta.good { color: var(--good-text); } .delta.bad { color: var(--critical-text); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-tertiary); font-weight: 600; }
+tr.our-row td { font-weight: 650; }
+.note { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+footer { color: var(--text-tertiary); font-size: 12px; margin-top: 20px; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 12.5px; margin-top: 8px; }
+/* scenario form */
+.scenario { padding: 12px 16px; margin-bottom: 16px; }
+.scenario form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.fld { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fld > span:first-child { font-size: 11px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.fld.wide { flex: 1 1 340px; } .fld.wide select { width: 100%; }
+.fld input { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; height: 34px; padding: 0 8px; width: 92px; }
+.seedrow { display: flex; gap: 4px; } .seedrow button { width: 34px; padding: 0; font-size: 17px; }
+button.run { font-weight: 650; background: var(--series-1); border-color: var(--series-1); color: #fff; padding: 0 18px; }
+button.run:hover { filter: brightness(1.08); }
+.scenario :disabled { opacity: .6; cursor: not-allowed; }
+.scn-note { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+.scn-note:empty { display: none; }
+.busy { position: fixed; inset: 0; z-index: 2000; display: none; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--surface-0) 55%, transparent); backdrop-filter: blur(2px); }
+.busy.on { display: flex; }
+.busy .box { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.18);
+  padding: 18px 22px; display: flex; gap: 14px; align-items: center; max-width: 440px; }
+.spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--surface-2); border-top-color: var(--series-1); animation: spin 0.9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* map */
+.map-card { padding: 14px 18px 12px; margin-bottom: 12px; }
+.map-wrap { position: relative; height: 480px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+#map { position: absolute; inset: 0; background: var(--surface-2); }
+.map-tools { position: absolute; top: 10px; right: 10px; z-index: 800; display: flex; gap: 6px; }
+.map-tools label, .map-tools button { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; height: 30px; padding: 0 10px;
+  background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); cursor: pointer; }
+.map-clock { position: absolute; left: 10px; bottom: 10px; z-index: 800; display: flex; align-items: center; gap: 6px; font-weight: 650; font-size: 13px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; box-shadow: var(--shadow); }
+.map-clock svg { width: 18px; height: 18px; }
+.leaflet-container { font: inherit; background: var(--surface-2); }
+.leaflet-tile-pane { filter: var(--tile-filter); transition: filter .6s; }
+.map-wrap.night .leaflet-tile-pane { filter: var(--tile-filter) var(--night-tiles); }   /* night darkens the map, not the trucks */
+.leaflet-control-attribution { font-size: 10px; }
+.leaflet-overlay-pane path.rd { stroke: var(--road); stroke-opacity: .75; }
+.leaflet-overlay-pane path.rd.alt { stroke-dasharray: 2 7; stroke-opacity: .75; }
+.leaflet-overlay-pane path.rd-hit { stroke: transparent; }
+.leaflet-overlay-pane path.trail { stroke-linecap: round; stroke-linejoin: round; stroke-opacity: 1; fill: none; }
+.leaflet-overlay-pane path.trail-0 { stroke: var(--series-1); } .leaflet-overlay-pane path.trail-1 { stroke: var(--series-2); } .leaflet-overlay-pane path.trail-2 { stroke: var(--series-3); }
+.leaflet-overlay-pane path.rest-dot { fill: var(--surface-1); stroke: var(--road); stroke-opacity: .9; fill-opacity: 1; }
+.stop-pin { width: 24px; height: 24px; border-radius: 50%; background: var(--text-primary); color: var(--surface-1); font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface-1); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.leaflet-tooltip.stop-label { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); box-shadow: var(--shadow);
+  font-size: 11.5px; font-weight: 650; padding: 2px 7px; border-radius: 6px; }
+.leaflet-tooltip.stop-label::before { display: none; }
+.leaflet-tooltip.tt { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.14); }
+.leaflet-tooltip.tt::before { display: none; }
+.mtruck { position: relative; width: 0; height: 0; }
+.mtruck .dot { position: absolute; border-radius: 50%; background: var(--c); border: 2px solid var(--surface-1); box-shadow: 0 1px 5px rgba(0,0,0,.4); transform: translate(-50%, -50%); }
+.mtruck .chip { position: absolute; left: 16px; transform: translateY(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 600; color: var(--text-primary);
+  background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--c); border-radius: 6px; padding: 1px 7px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.mtruck .chip b { font-weight: 600; color: var(--text-secondary); }
+.mtruck.moving .dot { animation: pulse 1.4s ease-out infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+.mcrash { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--act-crash); color: #fff; font-size: 11px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface-1); }
+.map-legend .sw.dash { background: repeating-linear-gradient(90deg, var(--road) 0 2px, transparent 2px 8px); height: 3px; width: 18px; }
+.map-legend .sw.road { background: var(--road); opacity: .6; height: 4px; width: 18px; }
+.map-legend .sw.restd { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--road); background: var(--surface-1); }
+.map-legend .sw.pin { width: 14px; height: 14px; border-radius: 50%; background: var(--text-primary); }
+.choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; margin-top: 10px; font-size: 12px; }
+.choice .leg { color: var(--text-secondary); }
+.choice .leg b { color: var(--text-primary); font-weight: 600; }
+
+@media (max-width: 860px) {
+  .lane { grid-template-columns: 1fr; } .lane-head { grid-row: auto; }
+  .lane-stats { grid-template-columns: repeat(3, 1fr); } .tiles, .grid2 { grid-template-columns: 1fr; }
+  .intro { grid-template-columns: 1fr; } .controls { flex-wrap: wrap; } .scrub { flex-basis: 100%; order: 5; }
+  .map-wrap { height: 380px; }
+}
+@media (prefers-reduced-motion: reduce) { .truck .bob, .zz, .ticker li.fresh, .mtruck .dot { animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="title-row">
+      <div>
+        <h1>Same trip, same luck: three ways to drive it</h1>
+        <div class="trip-line" id="trip-line"></div>
+      </div>
+      <button class="theme" id="theme" title="Switch light / dark" aria-label="Switch light or dark theme">◐</button>
+    </div>
+    <div class="controls">
+      <button class="play" id="play" aria-label="Play">▶ Play</button>
+      <button id="restart" title="Restart (Home)">↺</button>
+      <select id="speed" aria-label="Playback speed">
+        <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+        <option value="4">4×</option><option value="8">8×</option>
+      </select>
+      <div class="clock num" id="clock" aria-live="off"></div>
+      <div class="scrub" id="scrub" tabindex="0" role="slider" aria-label="Trip time" aria-valuemin="0" aria-valuemax="100">
+        <div class="scrub-track" id="scrub-track"></div>
+        <div class="scrub-fill" id="scrub-fill"></div>
+        <div class="scrub-knob" id="scrub-knob"></div>
+      </div>
+    </div>
+  </header>
+
+  <section class="card scenario" id="scenario" aria-label="Scenario">
+    <form id="scn" method="get" action="/">
+      <label class="fld wide"><span>Route</span><select name="route" id="f-route"></select></label>
+      <label class="fld"><span>Rules</span><select name="rules" id="f-rules"></select></label>
+      <label class="fld"><span>Crash risk model</span><select name="hazard" id="f-hazard"></select></label>
+      <label class="fld"><span>Cost of a crash</span><select name="crash" id="f-crash"></select></label>
+      <div class="fld"><span>Luck (seed)</span><span class="seedrow"><input type="number" name="seed" id="f-seed" min="0" max="1000000000" aria-label="Travel-time seed"><button type="button" id="dice" title="Draw new luck" aria-label="Draw new luck">⚄</button></span></div>
+      <label class="fld"><span>Repeats</span><select name="runs" id="f-runs"></select></label>
+      <button type="submit" class="run" id="run">Run</button>
+    </form>
+    <div class="scn-note" id="scn-note"></div>
+  </section>
+
+  <section class="card intro">
+    <p id="intro-text"></p>
+    <div class="legend" id="policy-legend"></div>
+  </section>
+
+  <section class="card map-card" id="map-card" hidden>
+    <div class="chart-head">
+      <div><h2>On the map</h2><div class="sub small" id="map-sub"></div></div>
+      <div class="legend map-legend" id="map-legend"></div>
+    </div>
+    <div class="map-wrap" id="map-wrap">
+      <div id="map" role="application" aria-label="Map of the route with the three trucks"></div>
+      <div class="map-tools"><label><input type="checkbox" id="follow"> Follow the trucks</label><button type="button" id="fit">Whole route</button></div>
+      <div class="map-clock num" id="map-clock"></div>
+    </div>
+    <div class="choice" id="choice"></div>
+    <div class="note" id="map-note"></div>
+  </section>
+
+  <section id="lanes"></section>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div><h2>Fatigue</h2><div class="sub small">0 = fully rested, 1 = exhausted. It builds while driving (faster at night) and recovers while resting. Shaded: night.</div></div>
+      <div class="legend" data-legend="lines"></div>
+    </div>
+    <div class="chart" id="chart-fatigue"></div>
+  </section>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div><h2>Expected crashes so far, per 1,000 such trips</h2><div class="sub small">The crash probability of every hour driven, summed. Risk grows with fatigue, at night, and on unlit rural roads.</div></div>
+      <div class="legend" data-legend="lines"></div>
+    </div>
+    <div class="chart" id="chart-crash"></div>
+  </section>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div><h2>What each driver does, hour by hour</h2><div class="sub small">Top row: the delivery windows. Hover a block for details; click anywhere to jump there.</div></div>
+      <div class="legend" id="act-legend"></div>
+    </div>
+    <div class="chart" id="chart-gantt"></div>
+  </section>
+
+  <section class="card results locked" id="results">
+    <div class="chart-head">
+      <div><h2>Results of this replay</h2><div class="sub small" id="res-sub"></div></div>
+      <button class="unlock" id="unlock">Show now</button>
+    </div>
+    <div class="reveal">
+      <div class="tiles" id="tiles"></div>
+    </div>
+  </section>
+
+  <section class="card results" id="mc" hidden>
+    <div class="chart-head">
+      <div><h2 id="mc-title"></h2><div class="sub small" id="mc-sub"></div></div>
+    </div>
+    <div class="grid2">
+      <div><div class="sub small" style="margin-bottom:4px">Total cost compared with the rule-following driver</div><div class="chart" id="chart-mc-cost"></div></div>
+      <div><div class="sub small" style="margin-bottom:4px">Expected crashes per 1,000 trips</div><div class="chart" id="chart-mc-crash"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="mc-table"></div></details>
+  </section>
+
+  <section class="card results" id="headline" hidden>
+    <div class="chart-head">
+      <div><h2 id="headline-title"></h2>
+      <div class="sub small" id="headline-sub"></div></div>
+    </div>
+    <div id="headline-table"></div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+<div class="tooltip" id="tooltip"></div>
+<div class="busy" id="busy" role="status" aria-live="polite"><div class="box"><div class="spin"></div><div><b>Simulating…</b><div class="sub small" id="busy-text"></div></div></div></div>
+
+<script type="application/json" id="demo-data">__DEMO_DATA__</script>
+<script>
+(() => {
+"use strict";
+try { const th = localStorage.getItem("truckrl-theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) { /* no storage */ }
+const D = JSON.parse(document.getElementById("demo-data").textContent);
+const POL = D.policies, M = D.meta, STOPS = D.stops;
+const NP = POL.length;
+const KIND = ["Driving", "Loading / unloading", "Waiting for the window", "Break", "Rest", "Crash: stopped"];
+const ACT_VAR = [null, "--act-work", "--act-wait", "--act-break", "--act-rest", "--act-crash"];
+const tStart = Math.min(...POL.map(p => p.trace.t_start));
+const tEnd = Math.max(...POL.map(p => p.trace.t_end));
+const SPAN = tEnd - tStart;
+const HOURS_PER_SEC = Math.max(1.2, SPAN / 30);   // the whole trip takes about 30 s at 1x
+let now = tStart, playing = false, speed = 1, lastTs = null, revealed = false, dirty = true;
+
+// ------------------------------------------------------------------ helpers
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const col = i => `var(--series-${i + 1})`;
+const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const money = v => "$" + Math.round(v).toLocaleString("en-US");
+const fmtH = h => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : (m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`); };
+function clockParts(t) { const day = Math.floor(t / 24) + 1, h = ((t % 24) + 24) % 24; let hh = Math.floor(h), mm = Math.round((h - hh) * 60); if (mm === 60) { hh += 1; mm = 0; } return { day, hh: hh % 24, mm }; }
+function fmtClock(t, short) { const c = clockParts(t); const hm = `${String(c.hh).padStart(2, "0")}:${String(c.mm).padStart(2, "0")}`; return short ? `D${c.day} ${hm}` : `Day ${c.day} · ${hm}`; }
+const isNight = t => { const h = ((t % 24) + 24) % 24; return h >= M.night_start || h < M.night_end; };
+function nightBands(a, b) {
+  const out = [];
+  for (let d = Math.floor(a / 24) - 1; d * 24 < b + 24; d++) {
+    const lo = Math.max(a, d * 24 + M.night_start), hi = Math.min(b, (d + 1) * 24 + M.night_end);
+    if (hi > lo) out.push([lo, hi]);
+  }
+  return out;
+}
+function interp(arr, t, c) {
+  const n = arr.length; if (!n) return 0;
+  if (t <= arr[0][0]) return arr[0][c]; if (t >= arr[n - 1][0]) return arr[n - 1][c];
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m][0] <= t) lo = m; else hi = m; }
+  const a = arr[lo], b = arr[hi]; const f = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 1;
+  return a[c] + f * (b[c] - a[c]);
+}
+function blockIndex(B, t) {
+  if (!B.length || t < B[0][0]) return -1;
+  let lo = 0, hi = B.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m][0] <= t) lo = m; else hi = m - 1; }
+  return lo;
+}
+function stateAt(p, t) {
+  const tr = p.trace, B = tr.blocks;
+  const st = { x: 0, kind: -1, rate: 0, lit: null, blk: null };
+  if (t >= tr.t_end) { st.x = B.length ? B[B.length - 1][4] : 0; st.kind = 99; }
+  else {
+    const i = blockIndex(B, t);
+    if (i >= 0) {
+      const b = B[i]; st.blk = b;
+      const f = b[1] > b[0] ? Math.min(1, (t - b[0]) / (b[1] - b[0])) : 1;
+      st.x = b[3] + (b[4] - b[3]) * f; st.kind = b[2]; st.rate = b[6]; st.lit = b[7];
+    }
+  }
+  st.F = interp(tr.F, Math.min(t, tr.t_end), 1);
+  st.cost = interp(tr.steps, Math.min(t, tr.t_end), 1);
+  st.crash = interp(tr.steps, Math.min(t, tr.t_end), 2);
+  return st;
+}
+function xDisp(x) { const k = Math.max(0, Math.min(Math.floor(x), STOPS.length - 2)); const f = x - k; return STOPS[k].xd + (STOPS[k + 1].xd - STOPS[k].xd) * f; }
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v * 1.04) return m * p; return 10 * p; }
+function timeTicks(a, b, W) {
+  const span = b - a, target = Math.max(3, Math.floor(W / 110));
+  const step = [1, 2, 3, 4, 6, 12, 24, 48].find(s => span / s <= target) || 48;
+  const out = []; for (let t = Math.ceil(a / step) * step; t <= b + 1e-9; t += step) out.push(t);
+  return out;
+}
+const tip = $("tooltip");
+function showTip(html, ev) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+function fatigueLevel(F) { return F < 0.35 ? ["good", "alert", "--good"] : F < 0.6 ? ["warn", "tired", "--warning"] : ["bad", "very tired", "--critical"]; }
+
+// ------------------------------------------------------------------ static text
+const ruleShort = { none: "no hours-of-service rules", us: "US hours-of-service rules", eu: "EU hours-of-service rules" }[M.rules];
+$("trip-line").innerHTML = `${esc(M.trip)} · ${M.n_stops} deliveries · ${M.km.toLocaleString("en-US")} km · ${esc(M.rules_label)}`;
+$("intro-text").innerHTML =
+  `A truck leaves the depot and must reach ${M.n_stops} customers, each within a delivery window. ` +
+  `Fatigue builds while driving and recovers while resting; the chance of a crash grows with fatigue, at night and on unlit rural roads. ` +
+  `All three drivers follow ${ruleShort} and face <b>exactly the same luck</b>: the same random speeds and unloading times. ` +
+  `Watch <b>when</b> each one rests. Cost = time ($${M.time_cost}/h) + distance ($${M.km_cost}/km) + late deliveries ` +
+  `($${M.late_cost[0]} + $${M.late_cost[1]}/h) + expected crash cost ($${(M.crash_cost / 1000).toLocaleString()}k per crash). ` +
+  `Crash risk model: ${esc(M.hazard_label.charAt(0).toLowerCase() + M.hazard_label.slice(1))}.`;
+function policyLegend(el) {
+  el.innerHTML = POL.map((p, i) => `<span class="k"><span class="sw line" style="background:${col(i)}"></span>${esc(p.label)}</span>`).join("");
+}
+policyLegend($("policy-legend"));
+document.querySelectorAll('[data-legend="lines"]').forEach(policyLegend);
+$("act-legend").innerHTML = `<span class="k">${POL.map((p, i) => `<span class="sw" style="background:${col(i)};width:6px;margin-right:-4px"></span>`).join("")}<span style="margin-left:4px">Driving</span></span>` +
+  [[4, "Rest"], [3, "Break"], [1, "Loading / unloading"], [2, "Waiting"]].map(([k, l]) =>
+    `<span class="k"><span class="sw" style="background:var(${ACT_VAR[k]})"></span>${l}</span>`).join("") +
+  `<span class="k"><span class="sw" style="background:var(--night);outline:1px solid var(--border)"></span>Night</span>`;
+$("footer").innerHTML = `Generated by <code>${esc(M.command.trim())}</code> · travel-time seed ${M.seed}. ` +
+  `Simulator, policies and experiments: see the repository README. Keyboard: space = play/pause, ← → = one hour, Home = restart.`;
+
+// ------------------------------------------------------------------ lanes
+function buildLanes() {
+  $("lanes").innerHTML = POL.map((p, i) => `
+    <div class="card lane">
+      <div class="lane-head">
+        <div class="lane-title"><span class="sw" style="background:${col(i)}"></span>${esc(p.label)}${p.ours ? '<span class="ours">ours</span>' : ""}</div>
+        <div class="lane-desc">${esc(p.desc)}</div>
+        <div class="status" id="status-${i}"><span class="dot" id="status-dot-${i}"></span><span id="status-text-${i}"></span></div>
+        <ol class="ticker" id="ticker-${i}" aria-label="Latest decisions"></ol>
+      </div>
+      <svg class="track" id="track-${i}" role="img" aria-label="${esc(p.label)}: position along the route"></svg>
+      <div class="lane-stats">
+        <div><div class="stat-label">Fatigue</div><div class="meter"><div class="meter-fill" id="fmeter-${i}"></div></div><div class="stat-sub"><span class="num" id="fval-${i}"></span> <span class="lvl" id="flvl-${i}"></span></div></div>
+        <div><div class="stat-label">Crash risk now</div><div class="stat-value" id="risk-${i}"></div><div class="stat-sub">vs. a rested driver by day</div></div>
+        <div><div class="stat-label">Expected crashes</div><div class="stat-value" id="crash-${i}"></div><div class="stat-sub">per 1,000 trips, so far</div></div>
+        <div><div class="stat-label">Cost so far</div><div class="stat-value" id="cost-${i}"></div><div class="stat-sub" id="late-${i}"></div></div>
+        <div><div class="stat-label">Driven</div><div class="stat-value" id="drv-${i}"></div><div class="stat-sub" id="rest-${i}"></div></div>
+      </div>
+    </div>`).join("");
+  POL.forEach(p => { p._ticker = -1; });
+}
+function winText(st) {
+  if (st.close == null) return "";
+  const a = fmtClock(st.open, true), b = fmtClock(st.close, true);
+  return `window ${a}–${a.split(" ")[0] === b.split(" ")[0] ? b.split(" ")[1] : b}`;
+}
+function drawTracks() {
+  POL.forEach((p, i) => {
+    const svg = $(`track-${i}`); const W = Math.max(320, svg.clientWidth || 800);
+    const L = 26, R = W - 26, X = xd => L + (R - L) * xd;
+    // stops whose labels would collide with the previous one go on a second line
+    const lift = []; let lastX = -1e9, lastLift = true;
+    STOPS.forEach((st, k) => {
+      const x = X(st.xd), w = 7.2 * Math.max(st.name.length, k ? 24 : 0);
+      const clash = x - lastX < w * 0.5 + 70;
+      lift[k] = clash && !lastLift; lastLift = lift[k]; lastX = x;
+    });
+    const two = lift.some(Boolean), y = two ? 66 : 52, H = two ? 128 : 100;
+    svg.style.height = H + "px";
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    let s = `<rect class="nightbg" x="0" y="0" width="${W}" height="${H}" rx="8"/>`;
+    s += `<line class="base" x1="${L}" y1="${y}" x2="${R}" y2="${y}"/>`;
+    s += `<line class="prog" id="prog-${i}" x1="${L}" y1="${y}" x2="${L}" y2="${y}" style="stroke:${col(i)}"/>`;
+    STOPS.forEach((st, k) => {
+      const x = X(st.xd), anchor = k === 0 ? "start" : k === STOPS.length - 1 ? "end" : "middle";
+      const ax = k === 0 ? x - 6 : k === STOPS.length - 1 ? x + 6 : x;
+      const up = lift[k] ? 14 : 0, down = lift[k] ? 28 : 0;
+      if (up) s += `<line x1="${x}" x2="${x}" y1="${y - 10}" y2="${y - 34}" style="stroke:var(--track);stroke-width:1"/>`;
+      s += `<circle class="stop-dot" id="sd-${i}-${k}" cx="${x}" cy="${y}" r="6"/>`;
+      s += `<text class="stop-name" x="${ax}" y="${y - 32 - up}" text-anchor="${anchor}">${esc(st.name.length > 26 ? st.name.slice(0, 25) + "…" : st.name)}</text>`;
+      if (k > 0) {
+        s += `<text class="stop-win num" x="${ax}" y="${y + 22 + down}" text-anchor="${anchor}">${esc(winText(st))}</text>`;
+        s += `<text class="badge" id="badge-${i}-${k}" x="${ax}" y="${y + 36 + down}" text-anchor="${anchor}"></text>`;
+      }
+    });
+    p.trace.crashes.forEach((t, c) => {
+      const b = p.trace.blocks.find(b => b[2] === 5 && Math.abs(b[0] - t) < 1e-3);
+      const cx = X(xDisp(b ? b[3] : 0));
+      s += `<g class="crash" id="crash-${i}-${c}" style="display:none"><circle cx="${cx}" cy="${y}" r="9" class="crash-mark"/><path d="M${cx - 4} ${y - 4}l8 8M${cx + 4} ${y - 4}l-8 8" style="stroke:#fff;stroke-width:2"/></g>`;
+    });
+    s += `<g class="truck" id="truck-${i}" transform="translate(${L},${y})">
+            <g class="bob"><g transform="translate(-23,-25)">
+              <rect x="0" y="2" width="29" height="15" rx="2.5" style="fill:${col(i)}"/>
+              <path d="M30.5 5.5 h8 l6.5 6.5 v5 h-14.5 z" style="fill:${col(i)}"/>
+              <rect class="win" x="33" y="7.5" width="5.5" height="4" rx="1"/>
+              <circle class="wheel" cx="7" cy="19.5" r="3"/><circle class="wheel" cx="21" cy="19.5" r="3"/><circle class="wheel" cx="39" cy="19.5" r="3"/>
+            </g></g>
+            <text class="zz" x="2" y="-30">z z</text>
+          </g>`;
+    svg.innerHTML = s;
+    p._X = X; p._y = y;
+  });
+}
+
+// ------------------------------------------------------------------ line charts
+const CH = {};
+const ML = 64, MR = 16;
+function xScale(W) { return t => ML + (W - ML - MR) * (t - tStart) / SPAN; }
+function drawLineChart(id, get, c, yMaxFixed, fmtY, H) {
+  const host = $(id); const W = Math.max(360, host.clientWidth); const mt = 10, mb = 26;
+  const x = xScale(W);
+  const yMax = yMaxFixed ?? niceMax(Math.max(...POL.map(p => { const a = get(p); return a[a.length - 1][c]; })));
+  const y = v => mt + (H - mt - mb) * (1 - v / yMax);
+  let s = `<svg width="${W}" height="${H}" role="img">`;
+  s += nightBands(tStart, tEnd).map(([a, b]) => `<rect class="nightband" x="${x(a)}" y="${mt}" width="${x(b) - x(a)}" height="${H - mt - mb}"/>`).join("");
+  for (let k = 0; k <= 4; k++) {
+    const v = yMax * k / 4, yy = y(v);
+    s += `<line class="gridline" x1="${ML}" x2="${W - MR}" y1="${yy}" y2="${yy}"/><g class="tick"><text x="${ML - 8}" y="${yy + 4}" text-anchor="end">${fmtY(v)}</text></g>`;
+  }
+  s += `<g class="axis">` + timeTicks(tStart, tEnd, W - ML - MR).map(t => `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${fmtClock(t, true)}</text>`).join("") + `</g>`;
+  s += `<defs><clipPath id="${id}-clip"><rect id="${id}-cliprect" x="${ML - 4}" y="0" width="0" height="${H}"/></clipPath></defs>`;
+  s += `<g clip-path="url(#${id}-clip)">`;
+  POL.forEach((p, i) => {
+    const pts = get(p).map(r => `${x(r[0]).toFixed(1)},${y(r[c]).toFixed(1)}`).join(" ");
+    s += `<polyline class="series-line" points="${pts}" style="stroke:${col(i)}"/>`;
+  });
+  s += `</g>`;
+  s += `<line class="hoverline" id="${id}-hover" x1="0" x2="0" y1="${mt}" y2="${H - mb}" style="display:none"/>`;
+  s += `<line class="cursor" id="${id}-cursor" x1="${ML}" x2="${ML}" y1="${mt}" y2="${H - mb}"/>`;
+  POL.forEach((p, i) => { s += `<circle class="enddot" id="${id}-dot-${i}" r="4.5" cx="-20" cy="-20" style="fill:${col(i)}"/>`; });
+  s += `<rect id="${id}-hit" x="${ML}" y="0" width="${W - ML - MR}" height="${H}" fill="transparent" style="cursor:crosshair"/>`;
+  s += `</svg>`;
+  host.innerHTML = s;
+  CH[id] = { x, y, get, c, W, H, fmtY };
+  const hit = $(`${id}-hit`), hl = $(`${id}-hover`);
+  const tAt = ev => { const r = hit.getBoundingClientRect(); return tStart + SPAN * Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)); };
+  hit.addEventListener("mousemove", ev => {
+    const t = tAt(ev); hl.style.display = ""; hl.setAttribute("x1", x(t)); hl.setAttribute("x2", x(t));
+    const rows = POL.map((p, i) => {
+      const a = get(p), done = t > p.trace.t_end;
+      const v = interp(a, Math.min(t, p.trace.t_end), c);
+      return `<div class="row"><span><span class="sw line" style="background:${col(i)}"></span>${esc(p.label)}</span><b class="num">${fmtY(v)}${done ? " (done)" : ""}</b></div>`;
+    }).join("");
+    showTip(`<div class="tt-title">${fmtClock(t)}${isNight(t) ? " · night" : ""}</div>${rows}`, ev);
+  });
+  hit.addEventListener("mouseleave", () => { hl.style.display = "none"; hideTip(); });
+  hit.addEventListener("click", ev => seek(tAt(ev)));
+}
+function updateLineChart(id) {
+  const ch = CH[id]; if (!ch) return;
+  const xc = ch.x(now);
+  $(`${id}-cliprect`).setAttribute("width", Math.max(0, xc - ML + 4));
+  const cur = $(`${id}-cursor`); cur.setAttribute("x1", xc); cur.setAttribute("x2", xc);
+  POL.forEach((p, i) => {
+    const t = Math.min(now, p.trace.t_end), dot = $(`${id}-dot-${i}`);
+    if (now <= tStart) { dot.setAttribute("cx", -20); return; }
+    dot.setAttribute("cx", ch.x(t)); dot.setAttribute("cy", ch.y(interp(ch.get(p), t, ch.c)));
+  });
+}
+
+// ------------------------------------------------------------------ activity timeline
+function drawGantt() {
+  const host = $("chart-gantt"); const W = Math.max(360, host.clientWidth);
+  const rowH = 30, gap = 12, top = 6, winH = 22, mb = 26;
+  const H = top + winH + gap + NP * (rowH + gap) + mb - gap + 6;
+  const x = xScale(W);
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Activity timeline">`;
+  s += nightBands(tStart, tEnd).map(([a, b]) => `<rect class="nightband" x="${x(a)}" y="${top}" width="${x(b) - x(a)}" height="${H - top - mb}"/>`).join("");
+  s += `<g class="axis">` + timeTicks(tStart, tEnd, W - ML - MR).map(t => `<line class="gridline" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${H - mb}"/><text x="${x(t)}" y="${H - 8}" text-anchor="middle">${fmtClock(t, true)}</text>`).join("") + `</g>`;
+  s += `<text class="rowsub" x="${ML - 8}" y="${top + winH / 2 + 4}" text-anchor="end">Windows</text>`;
+  STOPS.forEach((st, k) => {
+    if (k === 0 || st.close == null) return;
+    const a = Math.max(st.open, tStart), b = Math.min(st.close, tEnd);
+    if (b <= a) return;
+    s += `<rect class="win-rect" x="${x(a)}" y="${top}" width="${Math.max(2, x(b) - x(a))}" height="${winH}" rx="4"/>`;
+    s += `<text class="rowsub" x="${x(a) + 5}" y="${top + winH / 2 + 4}">${esc(STOPS[k].name.length > 18 ? "Stop " + k : STOPS[k].name)}</text>`;
+  });
+  s += `<defs><clipPath id="g-clip"><rect id="g-cliprect" x="${ML - 4}" y="0" width="0" height="${H}"/></clipPath></defs><g clip-path="url(#g-clip)">`;
+  POL.forEach((p, i) => {
+    const y0 = top + winH + gap + i * (rowH + gap);
+    p.trace.blocks.forEach((b, j) => {
+      const w = Math.max(0.6, x(b[1]) - x(b[0]));
+      const fill = b[2] === 0 ? col(i) : `var(${ACT_VAR[b[2]]})`;
+      s += `<rect class="blk" data-i="${i}" data-j="${j}" x="${x(b[0])}" y="${y0}" width="${w}" height="${rowH}" style="fill:${fill}"/>`;
+    });
+    for (const st of p.trace.stops) {
+      if (st.late > 0.01) s += `<text class="badge" x="${x(st.start)}" y="${y0 - 2}" style="fill:var(--critical-text);font-size:10px;font-weight:700" text-anchor="middle">late</text>`;
+    }
+  });
+  s += `</g>`;
+  POL.forEach((p, i) => {
+    const y0 = top + winH + gap + i * (rowH + gap);
+    s += `<rect x="${ML - 58}" y="${y0 + rowH / 2 - 5}" width="10" height="10" rx="3" style="fill:${col(i)}"/>`;
+    s += `<text class="rowlabel" x="${ML - 44}" y="${y0 + rowH / 2 + 4}">${esc(p.short)}</text>`;
+  });
+  s += `<line class="cursor" id="g-cursor" x1="${ML}" x2="${ML}" y1="${top}" y2="${H - mb}"/>`;
+  s += `</svg>`;
+  host.innerHTML = s;
+  CH.gantt = { x };
+  const svg = host.querySelector("svg");
+  svg.addEventListener("mousemove", ev => {
+    const r = ev.target.closest && ev.target.closest(".blk");
+    if (!r) { hideTip(); return; }
+    const p = POL[+r.dataset.i], b = p.trace.blocks[+r.dataset.j];
+    const F0 = interp(p.trace.F, b[0], 1), F1 = interp(p.trace.F, b[1], 1);
+    let extra = "";
+    if (b[2] === 0) extra = `<div class="row"><span>Crash risk</span><b>× ${b[6].toFixed(1)} · ${b[7] ? "lit" : "unlit"} road</b></div><div class="row"><span>Crash probability</span><b>${(b[5] * 1000).toFixed(3)} per 1,000</b></div>`;
+    showTip(`<div class="tt-title"><span class="sw" style="background:${col(+r.dataset.i)};margin-right:6px"></span>${esc(p.label)}</div>
+      <div class="row"><span>${KIND[b[2]]}</span><b>${fmtH(b[1] - b[0])}</b></div>
+      <div class="row"><span>From</span><b class="num">${fmtClock(b[0])}</b></div>
+      <div class="row"><span>Fatigue</span><b class="num">${F0.toFixed(2)} → ${F1.toFixed(2)}</b></div>${extra}`, ev);
+  });
+  svg.addEventListener("mouseleave", hideTip);
+  svg.addEventListener("click", ev => { const r = svg.getBoundingClientRect(); const W2 = r.width; const px = ev.clientX - r.left; seek(tStart + SPAN * Math.max(0, Math.min(1, (px - ML) / (W2 - ML - MR)))); });
+}
+function updateGantt() {
+  if (!CH.gantt) return;
+  const xc = CH.gantt.x(now);
+  $("g-cliprect").setAttribute("width", Math.max(0, xc - ML + 4));
+  const c = $("g-cursor"); c.setAttribute("x1", xc); c.setAttribute("x2", xc);
+}
+
+// ------------------------------------------------------------------ scrubber
+function buildScrub() {
+  const tr = $("scrub-track"); let s = "";
+  for (const [a, b] of nightBands(tStart, tEnd)) {
+    s += `<div class="seg" style="left:${(a - tStart) / SPAN * 100}%;width:${(b - a) / SPAN * 100}%;background:var(--night-strong);opacity:.55"></div>`;
+  }
+  tr.innerHTML = s;
+  const scrub = $("scrub");
+  scrub.querySelectorAll(".scrub-tick").forEach(e => e.remove());
+  for (let d = Math.ceil(tStart / 24) * 24; d < tEnd; d += 24) {
+    const e = document.createElement("div"); e.className = "scrub-tick"; e.style.left = `${(d - tStart) / SPAN * 100}%`;
+    e.textContent = `Day ${Math.floor(d / 24) + 1}`; scrub.appendChild(e);
+  }
+  const tAt = ev => { const r = scrub.getBoundingClientRect(); return tStart + SPAN * Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)); };
+  let drag = false;
+  scrub.addEventListener("pointerdown", ev => { drag = true; scrub.setPointerCapture(ev.pointerId); seek(tAt(ev)); });
+  scrub.addEventListener("pointermove", ev => { if (drag) seek(tAt(ev)); });
+  scrub.addEventListener("pointerup", () => { drag = false; });
+}
+
+// ------------------------------------------------------------------ per-frame update
+const SUN = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="#f2a600"/><g stroke="#f2a600" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.2 5.2l1.8 1.8M17 17l1.8 1.8M5.2 18.8 7 17M17 7l1.8-1.8"/></g></svg>`;
+const MOON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="#8f9bd6"/></svg>`;
+function statusOf(p, st) {
+  switch (st.kind) {
+    case -1: return ["Getting ready", "--act-wait"];
+    case 99: return [p.trace.summary.truncated ? "Stopped: time limit" : "All deliveries done", "--good"];
+    case 0: return [`Driving${isNight(now) ? " at night" : ""}${st.lit === false ? ", unlit road" : ""}`, null];
+    case 1: return ["Loading / unloading", ACT_VAR[1]];
+    case 2: return ["Waiting for the window", ACT_VAR[2]];
+    case 3: return [`On a ${fmtH(st.blk[1] - st.blk[0])} break`, ACT_VAR[3]];
+    case 4: { const d = st.blk[1] - st.blk[0]; return [d >= 6 ? `Sleeping (${fmtH(d)} rest)` : `Napping (${fmtH(d)} rest)`, ACT_VAR[4]]; }
+    case 5: return ["Crash: stopped", ACT_VAR[5]];
+  }
+  return ["", null];
+}
+function update() {
+  // clock + scrubber
+  const f = (now - tStart) / SPAN;
+  $("clock").innerHTML = (isNight(now) ? MOON : SUN) + `<span>${fmtClock(now)}</span>`;
+  $("scrub-fill").style.width = `${f * 100}%`; $("scrub-knob").style.left = `${f * 100}%`;
+  $("scrub").setAttribute("aria-valuenow", Math.round(f * 100));
+  $("lanes").classList.toggle("night", isNight(now));
+  POL.forEach((p, i) => {
+    const st = stateAt(p, now), tr = p.trace; p._st = st;
+    // truck + progress
+    const X = p._X; if (!X) return;
+    const xp = X(xDisp(st.x));
+    const truck = $(`truck-${i}`);
+    truck.setAttribute("transform", `translate(${xp.toFixed(1)},${p._y})`);
+    truck.classList.toggle("moving", st.kind === 0 && playing);
+    truck.classList.toggle("resting", st.kind === 4);
+    truck.querySelector(".zz").style.display = st.kind === 4 ? "" : "none";
+    $(`prog-${i}`).setAttribute("x2", xp.toFixed(1));
+    tr.crashes.forEach((t, c) => { const e = $(`crash-${i}-${c}`); if (e) e.style.display = now >= t ? "" : "none"; });
+    // stop badges
+    STOPS.forEach((s, k) => {
+      if (k === 0) return;
+      const sv = tr.stops.find(o => o.k === k), b = $(`badge-${i}-${k}`), dot = $(`sd-${i}-${k}`);
+      if (sv && now >= sv.start) {
+        b.textContent = sv.late > 0.01 ? `▲ late ${fmtH(sv.late)}` : "✓ on time";
+        b.setAttribute("class", "badge " + (sv.late > 0.01 ? "bad" : "good"));
+        dot.classList.add("served");
+      } else { b.textContent = ""; dot.classList.remove("served"); }
+    });
+    // status
+    const [txt, v] = statusOf(p, st);
+    $(`status-text-${i}`).textContent = txt;
+    $(`status-dot-${i}`).style.background = v ? `var(${v})` : col(i);
+    // stats
+    const [cls, word, cv] = fatigueLevel(st.F);
+    const fm = $(`fmeter-${i}`); fm.style.width = `${Math.min(100, st.F * 100)}%`; fm.style.background = `var(${cv})`;
+    $(`fval-${i}`).textContent = st.F.toFixed(2);
+    const fl = $(`flvl-${i}`); fl.textContent = word; fl.className = "lvl " + cls;
+    $(`risk-${i}`).textContent = st.kind === 0 ? `× ${st.rate.toFixed(1)}` : "parked";
+    $(`crash-${i}`).textContent = st.crash.toFixed(2);
+    $(`cost-${i}`).textContent = money(st.cost);
+    const lateSoFar = tr.stops.filter(o => now >= o.start).reduce((a, o) => a + o.late, 0);
+    $(`late-${i}`).textContent = lateSoFar > 0.01 ? `${fmtH(lateSoFar)} late so far` : "no late delivery";
+    const B = tr.blocks; let drv = 0, rests = 0, brk = 0;
+    for (const b of B) { if (b[0] >= now) break; const d = Math.min(now, b[1]) - b[0]; if (b[2] === 0) drv += d; }
+    for (const dcs of tr.decisions) { if (dcs[0] > now) break; if (dcs[1].startsWith("Rest")) rests++; else if (dcs[1].includes("break")) brk++; }
+    $(`drv-${i}`).textContent = `${drv.toFixed(1)} h`;
+    $(`rest-${i}`).textContent = `${rests} rest${rests === 1 ? "" : "s"}, ${brk} break${brk === 1 ? "" : "s"}`;
+    // ticker: decisions that are not "keep driving"
+    let n = 0; while (n < tr.decisions.length && tr.decisions[n][0] <= now) n++;
+    if (n !== p._ticker) {
+      const fresh = n > p._ticker && p._ticker >= 0 && playing;
+      p._ticker = n;
+      const last = tr.decisions.slice(Math.max(0, n - 3), n).reverse();
+      $(`ticker-${i}`).innerHTML = last.map((d, k) =>
+        `<li class="${k === 0 && fresh ? "fresh" : ""}"><time class="num">${fmtClock(d[0], true)}</time><span>${esc(d[1])}</span><span class="num" style="color:var(--text-tertiary)">F ${d[2].toFixed(2)}</span></li>`).join("") ||
+        `<li><span style="color:var(--text-tertiary)">No decisions yet</span></li>`;
+    }
+  });
+  updateLineChart("chart-fatigue"); updateLineChart("chart-crash"); updateGantt(); updateMap();
+  if (now >= tEnd - 1e-6) reveal();
+}
+
+// ------------------------------------------------------------------ results
+function reveal() { if (revealed) return; revealed = true; $("results").classList.remove("locked"); }
+function buildTiles() {
+  const S = POL.map(p => p.trace.summary);
+  const ref = S[0], best = S.reduce((b, s, i) => s.cost < S[b].cost ? i : b, 0);
+  $("res-sub").textContent = `One trip with one draw of travel-time luck (seed ${M.seed}). The repeated runs below show how typical it is.`;
+  $("tiles").innerHTML = POL.map((p, i) => {
+    const s = S[i];
+    const d = i === 0 ? "" : (() => { const v = (s.cost - ref.cost) / ref.cost * 100; return `<span class="delta ${v < 0 ? "good" : "bad"}">${v < 0 ? "▼" : "▲"} ${Math.abs(v).toFixed(1)}% vs. the rule-following driver</span>`; })();
+    const dc = i === 0 ? "" : (() => { const v = (s.crash_per_1000 - ref.crash_per_1000) / ref.crash_per_1000 * 100; return ` (${v < 0 ? "" : "+"}${v.toFixed(0)}%)`; })();
+    return `<div class="tile ${i === best ? "best" : ""}">
+      <div class="lane-title"><span class="sw" style="background:${col(i)}"></span>${esc(p.label)}</div>
+      <div class="big">${money(s.cost)}</div>${d}
+      <dl>
+        <dt>Expected crashes / 1,000 trips</dt><dd>${s.crash_per_1000.toFixed(2)}${dc}</dd>
+        <dt>Late deliveries</dt><dd>${s.n_late ? `${s.n_late} (${fmtH(s.late_hours)})` : "none"}</dd>
+        <dt>Trip duration</dt><dd>${s.duration.toFixed(1)} h</dd>
+        <dt>Driving (of which at night)</dt><dd>${s.drive_hours.toFixed(1)} h (${s.night_drive_hours.toFixed(1)} h)</dd>
+        <dt>Rests · breaks</dt><dd>${s.rests} · ${s.breaks}</dd>
+        <dt>Highest fatigue</dt><dd>${s.max_F.toFixed(2)}</dd>
+        <dt>Cost: time · distance · late · crash</dt><dd>${[s.cost_time, s.cost_km, s.cost_late, s.cost_acc].map(v => Math.round(v).toLocaleString("en-US")).join(" · ")}</dd>
+      </dl></div>`;
+  }).join("");
+}
+function barChart(id, rows, opt) {
+  // rows: [{i, label, v, ci}], horizontal bars from 0; diverging if values can be negative
+  const host = $(id); const W = Math.max(300, host.clientWidth); const rowH = 34, mt = 8, mb = 24, ml = 96, mr = 128;
+  const H = mt + rows.length * rowH + mb;
+  const lo = Math.min(0, ...rows.map(r => r.v - (r.ci || 0))), hi = Math.max(0, ...rows.map(r => r.v + (r.ci || 0)));
+  const span = (hi - lo) || 1, pad = span * 0.06;
+  const a = lo - (lo < 0 ? pad : 0), b = hi + (hi > 0 ? pad : 0);
+  const x = v => ml + (W - ml - mr) * (v - a) / (b - a);
+  let s = `<svg width="${W}" height="${H}" role="img">`;
+  const ticks = 4; for (let k = 0; k <= ticks; k++) { const v = a + (b - a) * k / ticks; s += `<line class="gridline" x1="${x(v)}" x2="${x(v)}" y1="${mt}" y2="${H - mb}"/><g class="tick"><text x="${x(v)}" y="${H - 8}" text-anchor="middle">${opt.fmtAxis(v)}</text></g>`; }
+  s += `<line x1="${x(0)}" x2="${x(0)}" y1="${mt - 2}" y2="${H - mb}" style="stroke:var(--text-tertiary);stroke-width:1"/>`;
+  rows.forEach((r, k) => {
+    const yc = mt + k * rowH + rowH / 2, bh = 16;
+    s += `<rect x="2" y="${yc - 5}" width="10" height="10" rx="3" style="fill:${col(r.i)}"/><text class="rowlabel" x="18" y="${yc + 4}">${esc(r.label)}</text>`;
+    if (Math.abs(r.v) > 1e-9 || !opt.zeroRef) {
+      const x0 = x(Math.min(0, r.v)), x1 = x(Math.max(0, r.v));
+      s += `<rect x="${x0}" y="${yc - bh / 2}" width="${Math.max(1, x1 - x0)}" height="${bh}" rx="3" style="fill:${col(r.i)}"/>`;
+      if (r.ci > 0) s += `<g style="stroke:var(--text-primary);stroke-width:1.5"><line x1="${x(r.v - r.ci)}" x2="${x(r.v + r.ci)}" y1="${yc}" y2="${yc}"/><line x1="${x(r.v - r.ci)}" x2="${x(r.v - r.ci)}" y1="${yc - 5}" y2="${yc + 5}"/><line x1="${x(r.v + r.ci)}" x2="${x(r.v + r.ci)}" y1="${yc - 5}" y2="${yc + 5}"/></g>`;
+    }
+    s += `<text class="rowsub num" x="${W - mr + 8}" y="${yc + 4}" style="fill:var(--text-primary);font-weight:600">${opt.fmtVal(r)}</text>`;
+  });
+  s += `</svg>`; host.innerHTML = s;
+}
+function buildMC() {
+  if (!D.mc) return;
+  $("mc").hidden = false;
+  const rows = D.mc.rows; const byKey = Object.fromEntries(rows.map(r => [r.key, r]));
+  $("mc-title").textContent = `Over ${D.mc.runs} runs of this trip`;
+  $("mc-sub").textContent = `Each run draws new travel and unloading times; within a run all three drivers face the same draw. Error bars: 95% confidence intervals over runs.`;
+  const idx = k => POL.findIndex(p => p.key === k);
+  const sig = r => r.d_cost_ci > 0 && Math.abs(r.d_cost) > r.d_cost_ci;
+  barChart("chart-mc-cost", POL.map((p, i) => ({ i, label: p.short, v: byKey[p.key].d_cost, ci: i === 0 ? 0 : byKey[p.key].d_cost_ci, key: p.key })),
+    { zeroRef: true, fmtAxis: v => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`,
+      fmtVal: r => r.i === 0 ? "reference" : `${r.v > 0 ? "+" : ""}${r.v.toFixed(1)}% ± ${r.ci.toFixed(1)}${sig(byKey[r.key]) ? "" : " (n.s.)"}` });
+  barChart("chart-mc-crash", POL.map((p, i) => ({ i, label: p.short, v: byKey[p.key].crash, ci: byKey[p.key].crash_ci })),
+    { zeroRef: false, fmtAxis: v => v.toFixed(1), fmtVal: r => `${r.v.toFixed(2)} ± ${r.ci.toFixed(2)}` });
+  $("mc-table").innerHTML = `<table><thead><tr><th>Policy</th><th>Mean cost</th><th>vs. driver</th><th>Crashes / 1,000</th><th>vs. driver</th><th>Cheaper in</th><th>Late h</th><th>Rests</th><th>Breaks</th><th>Duration h</th></tr></thead><tbody>` +
+    POL.map(p => { const r = byKey[p.key]; return `<tr class="${p.ours ? "our-row" : ""}"><td>${esc(p.label)}</td><td>${money(r.cost)} ± ${Math.round(r.cost_ci)}</td><td>${p.key === "driver" ? "—" : `${r.d_cost > 0 ? "+" : ""}${r.d_cost.toFixed(1)}% ± ${r.d_cost_ci.toFixed(1)}`}</td><td>${r.crash.toFixed(2)}</td><td>${p.key === "driver" ? "—" : `${r.d_crash > 0 ? "+" : ""}${r.d_crash.toFixed(0)}% ± ${r.d_crash_ci.toFixed(0)}`}</td><td>${r.wins == null ? "—" : `${Math.round(r.wins * 100)}% of runs`}</td><td>${r.late.toFixed(2)}</td><td>${r.rests.toFixed(1)}</td><td>${r.breaks.toFixed(1)}</td><td>${r.duration.toFixed(1)}</td></tr>`; }).join("") + `</tbody></table>`;
+}
+function buildHeadline() {
+  const H = D.headline; if (!H) return;
+  $("headline").hidden = false;
+  $("headline-title").textContent = H.title; $("headline-sub").textContent = H.sub;
+  const here = !!H.here, tmo = H.rows.some(r => r.timeouts > 0);
+  $("headline-table").innerHTML = `<table><thead><tr><th>Policy</th><th>Mean cost</th><th>vs. reference driver</th><th>Expected crashes / 1,000 trips</th><th>Late h / trip</th>` +
+    (tmo ? `<th>Time-outs</th>` : "") + (here ? `<th>This route: cost</th><th>vs. reference</th>` : "") + `</tr></thead><tbody>` +
+    H.rows.map(r => `<tr class="${r.ours ? "our-row" : ""}"><td>${esc(r.label)}</td><td>${money(r.cost)}</td><td>${esc(r.vs_driver)}</td><td>${r.crash.toFixed(2)}</td><td>${r.late.toFixed(2)}</td>` +
+      (tmo ? `<td>${r.timeouts > 0 && r.timeouts < 1 ? r.timeouts.toFixed(1) : r.timeouts.toFixed(0)}%</td>` : "") + (here ? `<td>${money(r.here_cost)}</td><td>${esc(r.here_vs)}</td>` : "") + `</tr>`).join("") +
+    `</tbody></table><div class="note">Bold rows are ours. These are the report's numbers, with the default crash model and crash cost; the replay and the repeats above use the settings you picked.</div>`;
+}
+
+// ------------------------------------------------------------------ scenario form
+function buildScenario() {
+  const C = D.catalog, S = D.scenario, live = !!M.live;
+  const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label)}</option>`;
+  const km = v => v.toLocaleString("en-US");
+  const us = (test) => C.us.filter(r => r.test === test).map(r =>
+    opt(`us:${r.id}`, `${r.label} · ${km(r.km)} km${r.via ? " · via " + r.via : ""}`, S.route === `us:${r.id}`)).join("");
+  let trips = ""; for (let k = 0; k < C.trips; k++) trips += opt(`trip:${k}`, `Synthetic trip ${k} (3 deliveries, no map)`, S.route === `trip:${k}`);
+  let extra = S.route.startsWith("alcaraz:") ? `<optgroup label="Alcaraz et al. routes (Spain)">${opt(S.route, `Alcaraz route ${S.route.split(":")[1]}`, true)}</optgroup>` : "";
+  $("f-route").innerHTML = `<optgroup label="US freight routes held out from training">${us(true)}</optgroup>` +
+    `<optgroup label="US freight routes used in training">${us(false)}</optgroup><optgroup label="Synthetic trips (held out)">${trips}</optgroup>` + extra;
+  $("f-rules").innerHTML = Object.entries({ us: "US hours of service", eu: "EU hours of service", none: "No rules" }).map(([k, l]) => opt(k, l, S.rules === k)).join("");
+  $("f-hazard").innerHTML = Object.entries(C.hazards).map(([k, l]) => opt(k, k === "combined" ? "Fatigue × night × road (trained)" : l.split(" (")[0], S.hazard === k)).join("");
+  const costs = C.crash_costs.includes(S.crash) ? C.crash_costs : [...C.crash_costs, S.crash].sort((a, b) => a - b);
+  $("f-crash").innerHTML = costs.map(v => opt(v, (v >= 1e6 ? `$${v / 1e6}M` : `$${v / 1e3}k`) + (v === 200000 ? " (trained)" : ""), S.crash === v)).join("");
+  const runs = C.runs.includes(S.runs) ? C.runs : [...C.runs, S.runs].sort((a, b) => a - b);
+  $("f-runs").innerHTML = runs.map(v => opt(v, v ? `${v} runs` : "replay only", S.runs === v)).join("");
+  $("f-seed").value = S.seed;
+  $("dice").addEventListener("click", () => { $("f-seed").value = Math.floor(Math.random() * 100000); });
+  const notes = [];
+  if (S.hazard !== "combined" || S.crash !== 200000)
+    notes.push("The networks were trained with the fatigue × night × road model and $200k per crash. Rollout plans with the settings you pick; PPO and the driver do not adapt.");
+  if (!live) {
+    $("scn").querySelectorAll("select, input, button").forEach(e => { e.disabled = true; });
+    notes.unshift(`This page shows one saved scenario. Run <code>python demo.py</code> to pick routes and settings and rerun.`);
+  } else {
+    $("scn").addEventListener("submit", () => {
+      const n = +$("f-runs").value, real = !$("f-route").value.startsWith("trip:");
+      $("busy-text").textContent = `Three drivers on the trip${n ? `, then ${n} repeats with new luck` : ""}. Rollout imagines 16 futures for every option at every stop, so this takes ` +
+        (n > 30 ? "up to a minute." : real ? "about 5–20 seconds." : "a few seconds.");
+      $("busy").classList.add("on"); $("run").disabled = true; setPlaying(false);
+    });
+    addEventListener("pageshow", () => { $("busy").classList.remove("on"); $("run").disabled = false; });
+  }
+  $("scn-note").innerHTML = notes.join(" ");
+}
+
+// ------------------------------------------------------------------ map
+const MAP = {};
+function decodePoly(str) {
+  const pts = []; let i = 0, lat = 0, lon = 0;
+  while (i < str.length) {
+    for (let c = 0; c < 2; c++) {
+      let sh = 0, r = 0, b;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+      const v = r & 1 ? ~(r >> 1) : r >> 1;
+      if (c === 0) lat += v; else lon += v;
+    }
+    pts.push([lat / 1e5, lon / 1e5]);
+  }
+  return pts;
+}
+function withCum(pts) {
+  const cum = [0];
+  for (let k = 1; k < pts.length; k++) {
+    const dl = pts[k][0] - pts[k - 1][0], dn = (pts[k][1] - pts[k - 1][1]) * Math.cos(pts[k][0] * Math.PI / 180);
+    cum.push(cum[k - 1] + Math.hypot(dl, dn));
+  }
+  return { pts, cum, len: cum[cum.length - 1] || 1 };
+}
+function cutAt(g, f) {
+  // the polyline up to fraction f of its length, and the point there
+  const d = Math.max(0, Math.min(1, f)) * g.len; let lo = 0, hi = g.cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (g.cum[m] <= d) lo = m; else hi = m; }
+  const a = g.pts[lo], b = g.pts[Math.min(hi, g.pts.length - 1)], span = g.cum[hi] - g.cum[lo];
+  const u = span > 0 ? (d - g.cum[lo]) / span : 0;
+  const p = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  return { p, line: g.pts.slice(0, lo + 1).concat([p]) };
+}
+function mapPos(p, x) {
+  const n = MAP.legs.length, k = Math.max(0, Math.min(n - 1, Math.floor(x))), f = x - k;
+  return { k, f: Math.min(1, f), g: MAP.legs[k][p.trace.roads[k] || 0].g };
+}
+function offsetRing(pts, d) {
+  // shift a screen-space polyline d px to its left, like parallel lanes on a transit map
+  const n = pts.length; if (n < 2) return pts;
+  const nrm = [];
+  for (let k = 0; k < n - 1; k++) {
+    const dx = pts[k + 1].x - pts[k].x, dy = pts[k + 1].y - pts[k].y, L0 = Math.hypot(dx, dy);
+    nrm.push(L0 > 1e-9 ? [-dy / L0, dx / L0] : null);
+  }
+  for (let k = 0; k < nrm.length; k++) if (!nrm[k]) nrm[k] = nrm[k - 1] || nrm.find(Boolean) || [0, 0];
+  return pts.map((p, k) => {
+    const a = nrm[Math.max(0, k - 1)], b = nrm[Math.min(nrm.length - 1, k)];
+    let nx = a[0] + b[0], ny = a[1] + b[1]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    return L.point(p.x + nx * d, p.y + ny * d);
+  });
+}
+let OffsetLine = null;
+function offsetLine(latlngs, opts) {
+  OffsetLine = OffsetLine || L.Polyline.extend({
+    _project() { L.Polyline.prototype._project.call(this); const d = this.options.offset || 0; if (d) this._rings = this._rings.map(r => offsetRing(r, d)); },
+  });
+  return new OffsetLine(latlngs, opts);
+}
+const STATE_WORD = { "-1": "ready", 0: "driving", 1: "unloading", 2: "waiting", 3: "break", 4: "resting", 5: "crash", 99: "done" };
+function buildMap() {
+  const G = D.map;
+  if (!G) { $("map-card").hidden = true; return; }
+  $("map-card").hidden = false;
+  $("map-sub").textContent = "Real roads and rest areas (OpenStreetMap, routed by OSRM; NTAD truck parking). Gray: the road options of each leg; colored: the road each driver took. Hover for details.";
+  $("map-legend").innerHTML = POL.map((p, i) => `<span class="k"><span class="sw line" style="background:${col(i)}"></span>${esc(p.short)}</span>`).join("") +
+    `<span class="k"><span class="sw road"></span>Main road</span><span class="k"><span class="sw dash"></span>Alternative</span>` +
+    `<span class="k"><span class="sw restd"></span>Rest area / truck stop</span><span class="k"><span class="sw pin"></span>Delivery stop</span>`;
+  MAP.legs = G.legs.map(leg => leg.map(r => ({ ...r, g: withCum(r.poly ? decodePoly(r.poly) : r.line) })));
+  // which road each driver took, leg by leg
+  $("choice").innerHTML = MAP.legs.map((leg, k) => {
+    if (leg.length < 2) return "";
+    const by = leg.map((r, j) => POL.map((p, i) => p.trace.roads[k] === j ? `<span class="sw" style="background:${col(i)};width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:2px"></span>` : "").join(""));
+    return `<div class="leg">Leg ${k + 1}, ${esc(STOPS[k].name)} → ${esc(STOPS[k + 1].name)}: ` +
+      leg.map((r, j) => `${by[j]}<b>${esc(r.name)}</b> ${r.km.toLocaleString("en-US")} km`).join(" &nbsp;or&nbsp; ") + `</div>`;
+  }).join("");
+  if (!window.L) { $("map-note").textContent = "The map needs an internet connection (Leaflet and OpenStreetMap tiles); everything else works offline."; $("map").style.display = "none"; return; }
+  const map = L.map("map", { zoomSnap: 0.25, scrollWheelZoom: false, worldCopyJump: false, preferCanvas: false });
+  MAP.map = map;
+  map.createPane("stoplabels").style.zIndex = 590;      // stop names under the trucks' labels
+  let tileErrors = 0;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · routes: OSRM · rest areas: NTAD',
+  }).on("tileerror", () => {
+    if (++tileErrors === 3) $("map-note").innerHTML = "Map tiles did not load (no internet, or the tile server refused a page opened from a file). " +
+      "The routes, rest areas and trucks still show; <code>python demo.py</code> serves the page from a local server.";
+  }).addTo(map);
+  map.on("click", () => map.scrollWheelZoom.enable());
+  map.on("mouseout", () => map.scrollWheelZoom.disable());
+  const bounds = L.latLngBounds(G.stops);
+  MAP.legs.forEach((leg, k) => leg.forEach((r, j) => {
+    bounds.extend(L.latLngBounds(r.g.pts));
+    const takers = POL.filter(p => p.trace.roads[k] === j).map(p => p.short);
+    const tipHtml = `<b>Leg ${k + 1}: ${esc(STOPS[k].name)} → ${esc(STOPS[k + 1].name)}</b><br>${j ? "Alternative" : "Main road"}: ${esc(r.name)}<br>` +
+      `${r.km.toLocaleString("en-US")} km, about ${fmtH(r.hours)} at truck speed · ${Math.round(r.lit * 100)}% lit<br>${r.rests.length} places to stop on the way` +
+      `<br>Taken by: ${takers.length ? esc(takers.join(", ")) : "nobody"}`;
+    L.polyline(r.g.pts, { className: "rd" + (j ? " alt" : ""), weight: j ? 3 : 4, interactive: false }).addTo(map);
+    L.polyline(r.g.pts, { className: "rd-hit", weight: 14, opacity: 0 }).bindTooltip(tipHtml, { sticky: true, className: "tt" }).addTo(map);
+  }));
+  MAP.legs.forEach(leg => leg.forEach(r => r.rests.forEach(([la, lo, name, hwy]) => {
+    L.circleMarker([la, lo], { radius: 3.5, weight: 1.5, className: "rest-dot" })
+      .bindTooltip(`<b>${esc(name)}</b>${hwy ? `<br>${esc(hwy)}` : ""}<br>A driver can stop, break or rest here`, { className: "tt" }).addTo(map);
+  })));
+  // trails: three parallel lanes, so all three show where they share a road and split where they do not
+  MAP.trails = POL.map((p, i) => MAP.legs.map(() => offsetLine([], { className: `trail trail-${i}`, weight: 3.5, offset: (i - 1) * 4.5, smoothFactor: 1.5, interactive: false }).addTo(map)));
+  MAP.trailState = POL.map(() => MAP.legs.map(() => -1));
+  G.stops.forEach((ll, k) => {
+    const st = STOPS[k];
+    L.marker(ll, { icon: L.divIcon({ className: "", html: `<div class="stop-pin">${k === 0 ? "S" : k}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: 500 })
+      .bindTooltip(esc(st.name), { permanent: true, direction: "top", offset: [0, -12], className: "stop-label", pane: "stoplabels" })
+      .addTo(map).on("mouseover", e => e.target.openTooltip());
+  });
+  const sizes = [24, 17, 10];
+  MAP.trucks = POL.map((p, i) => L.marker(G.stops[0], {
+    icon: L.divIcon({ className: "", iconSize: [0, 0], iconAnchor: [0, 0],
+      html: `<div class="mtruck" id="mt-${i}" style="--c:${col(i)}"><span class="dot" style="width:${sizes[i]}px;height:${sizes[i]}px"></span>` +
+            `<span class="chip" style="top:${(i - 1) * 22}px">${esc(p.short)} <b id="mt-s-${i}"></b></span></div>` }),
+    zIndexOffset: 1000 + i, keyboard: false, interactive: false,
+  }).addTo(map));
+  MAP.crashes = POL.map((p, i) => p.trace.crashes.map(t => {
+    const b = p.trace.blocks.find(b => b[2] === 5 && Math.abs(b[0] - t) < 1e-3);
+    const pos = mapPos(p, b ? b[3] : 0), ll = cutAt(pos.g, pos.f).p;
+    return { t, m: L.marker(ll, { icon: L.divIcon({ className: "", html: `<div class="mcrash">✕</div>`, iconSize: [0, 0] }), zIndexOffset: 2000 })
+      .bindTooltip(`<b>${esc(p.label)}: crash</b><br>${fmtClock(t)} · the truck is stopped for a while`, { className: "tt" }) };
+  }));
+  MAP.bounds = bounds;
+  map.fitBounds(bounds, { padding: [24, 24] });
+  $("fit").addEventListener("click", () => { $("follow").checked = false; map.fitBounds(MAP.bounds, { padding: [24, 24] }); });
+  $("follow").addEventListener("change", () => { MAP.lastFollow = 0; dirty = true; });
+  map.on("dragstart", () => { $("follow").checked = false; });
+}
+function updateMap() {
+  if (!MAP.map) return;
+  $("map-wrap").classList.toggle("night", isNight(now));
+  $("map-clock").innerHTML = (isNight(now) ? MOON : SUN) + `<span>${fmtClock(now)}</span>`;
+  const lls = [];
+  POL.forEach((p, i) => {
+    const st = p._st; if (!st) return;
+    const pos = mapPos(p, st.x), cut = cutAt(pos.g, pos.f);
+    MAP.trucks[i].setLatLng(cut.p); lls.push(cut.p);
+    MAP.legs.forEach((leg, l) => {
+      const want = l < pos.k ? 2 : l > pos.k ? 0 : 1 + pos.f / 10;   // 2 = whole leg, 0 = nothing, else partial
+      if (MAP.trailState[i][l] === want) return;
+      MAP.trailState[i][l] = want;
+      const g = leg[p.trace.roads[l] || 0].g;
+      MAP.trails[i][l].setLatLngs(want === 2 ? g.pts : want === 0 ? [] : cut.line);
+    });
+    const el = $(`mt-${i}`);
+    if (el) {
+      el.classList.toggle("moving", st.kind === 0 && playing);
+      $(`mt-s-${i}`).textContent = st.kind === 4 ? (st.blk[1] - st.blk[0] >= 6 ? "sleeping" : "napping")
+        : st.kind === 1 && st.x < 1e-6 ? "loading" : STATE_WORD[st.kind] || "";
+    }
+    MAP.crashes[i].forEach(c => { const on = now >= c.t; if (on !== !!c.on) { c.on = on; on ? c.m.addTo(MAP.map) : c.m.remove(); } });
+  });
+  if ($("follow").checked && lls.length) {
+    const ts = performance.now();
+    if (!MAP.lastFollow || ts - MAP.lastFollow > 400) {
+      MAP.lastFollow = ts;
+      MAP.map.fitBounds(L.latLngBounds(lls).pad(0.6), { maxZoom: 9, animate: true, duration: 0.35 });
+    }
+  }
+}
+
+// ------------------------------------------------------------------ playback
+function setPlaying(v) {
+  playing = v; lastTs = null;
+  $("play").textContent = v ? "❚❚ Pause" : "▶ Play"; $("play").setAttribute("aria-label", v ? "Pause" : "Play");
+  dirty = true;
+}
+function seek(t) { now = Math.max(tStart, Math.min(tEnd, t)); dirty = true; }
+$("play").addEventListener("click", () => { if (!playing && now >= tEnd - 1e-6) now = tStart; setPlaying(!playing); });
+$("restart").addEventListener("click", () => { seek(tStart); POL.forEach(p => p._ticker = -1); });
+$("speed").addEventListener("change", e => { speed = +e.target.value; });
+$("unlock").addEventListener("click", reveal);
+$("theme").addEventListener("click", () => {
+  const root = document.documentElement, cur = root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  root.dataset.theme = cur === "dark" ? "light" : "dark"; dirty = true;
+  try { localStorage.setItem("truckrl-theme", root.dataset.theme); } catch (e) { /* no storage */ }
+});
+document.addEventListener("keydown", e => {
+  if (["SELECT", "INPUT"].includes(e.target.tagName)) return;
+  if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+  else if (e.code === "ArrowRight") { seek(now + 1); } else if (e.code === "ArrowLeft") { seek(now - 1); }
+  else if (e.code === "Home") { $("restart").click(); }
+});
+function frame(ts) {
+  if (playing) {
+    if (lastTs != null) { now += (ts - lastTs) / 1000 * HOURS_PER_SEC * speed; if (now >= tEnd) { now = tEnd; setPlaying(false); } }
+    lastTs = ts; dirty = true;
+  }
+  if (dirty) { update(); dirty = false; }
+  requestAnimationFrame(frame);
+}
+function layout() {
+  drawTracks();
+  drawLineChart("chart-fatigue", p => p.trace.F, 1, 1, v => v.toFixed(2), 210);
+  drawLineChart("chart-crash", p => p.trace.steps, 2, null, v => v.toFixed(v < 1 ? 2 : 1), 190);
+  drawGantt(); buildMC();
+  if (MAP.map) MAP.map.invalidateSize();
+  POL.forEach(p => p._ticker = -1);
+  dirty = true;
+}
+buildScenario(); buildLanes(); buildScrub(); buildTiles(); buildHeadline(); buildMap(); layout();
+if (M.live && location.search) setTimeout(() => { if (!playing) setPlaying(true); }, 700);   // after Run: start playing
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(layout, 150); });
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

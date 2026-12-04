@@ -1,0 +1,979 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[section]{placeins}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[table]{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{../results/}}
+\setlist{itemsep=2pt,topsep=3pt}
+\captionsetup{font=small,labelfont=bf}
+
+% Red notes for things only the authors can fill in or confirm. Remove before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\usd}[1]{\$#1}
+
+\title{\textbf{Risk-Aware Sequential Decision-Making for Long-Haul Trucking:\\
+Fatigue, Crash Risk and Hours-of-Service Rules}}
+\author{Mohamed Naufal Abubacker (UIN 139005098) \and Sanjay Thasma (UIN 332002713)}
+\date{CSCE-642: Reinforcement Learning \quad December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\fbox{\begin{minipage}{0.9\linewidth}\centering\small
+\textbf{Code:} \url{https://github.com/Naufal2511/truckrl}
+% \\[2pt] \textbf{Video (5 min, unlisted):} <add the YouTube URL here>
+\end{minipage}}
+\end{center}
+
+\begin{abstract}
+Hours-of-service (HOS) rules limit how long a truck driver may drive, but crash risk depends on \emph{how} those
+hours are spent: how tired the driver already is, whether it is night, and whether the road is lit. Building on
+Alcaraz et al.~\cite{alcaraz2022}, who applied online model-based reinforcement learning to a truck driver's
+drive/break/rest decisions under EU rules, we model a long-haul trip as a finite-horizon Markov decision process
+in which driver fatigue is part of the state, crash probability depends on fatigue, night and road lighting, and
+US or EU rules are enforced as action masks. We solve it with a ladder of methods on one simulator: dynamic
+programming (DP) on a discretised model, one-step Monte Carlo rollout with common random numbers and a
+significance gate, and masked proximal policy optimisation (PPO) warm-started by behaviour cloning and then
+fine-tuned with look-ahead features. On 32 held-out synthetic trips, rollout over the fine-tuned PPO comes within
+0.5\% of the DP reference (the fine-tuned PPO alone: 2.2\%; PPO before fine-tuning: 8.2\%; a fixed
+rest-every-8-hours rule: 13.2\%). Drivers who follow the US or EU rules to the letter end up 11--15\% above the
+no-rules reference, and most of that excess is crash risk: at the same operating cost, about 40\% fewer expected
+crashes are possible. Our policies close half or more of that gap by resting earlier and more often, and under US
+rules the single extra rule ``take a 30-minute break every 2 hours of driving'' recovers about two thirds of what
+rollout over the driver gains. These conclusions hold when crash risk is fatigue-driven and weaken or reverse when
+it is not, so we report them across a family of five crash models. Training the network to imitate rollout, by
+contrast, made it worse. On real routes, rollout transfers without retraining (2--13\% cheaper
+than the rule-following driver), while PPO transfers only after we changed its training distribution. We
+also report an extension to choosing the stop order, which is NP-hard.
+\end{abstract}
+
+% =====================================================================================================
+\section{Introduction}
+
+Driver fatigue is a factor in a large share of large-truck crashes, and HOS regulations are the main policy lever
+against it. These regulations are \emph{duration} limits: at most 11 hours of driving per shift in the United
+States and 9 in the European Union, with mandatory breaks and daily rests. Yet the risk of a crash depends on more
+than duration. A driver can be fully legal and still drive the riskiest hours of a trip at 3~a.m.\ on an unlit rural
+road, already tired from an earlier shift. Whether the rules are close to the best a driver could do, and
+what a better rest pattern would look like, are open questions, partly because the empirical evidence on how crash
+risk grows with hours of driving is itself mixed~\cite{jovanis2011,hanowski2008}.
+
+The question is sequential. Choosing to keep driving rather than rest causes no harm right away, but fatigue builds
+up and raises the crash risk on later roads, and the extra hour can push the next stretch into the night or onto an
+unlit road. Resting now may in turn cause a missed delivery window later. Travel and service times are random, so
+a plan that looks good at departure may no longer be good after a delay, and the driver has to decide again at
+every stop. This makes the problem a natural fit for stochastic dynamic programming and reinforcement learning
+(RL)~\cite{sutton2018,bertsekas2019}.
+
+Alcaraz et al.~\cite{alcaraz2022} showed that online model-based RL helps a long-haul driver meet delivery windows
+under EU rules. Their accident probability is a fixed 10\% per period, the driver has no fatigue, there is one
+road per leg, and only EU rules are modelled. We keep their event-based decision structure, noise model and route
+data, and add the missing pieces: fatigue as a state variable, a crash hazard that depends on fatigue, night and
+lighting, US and EU rules, and a choice of road. We then use the resulting model as an instrument to ask how far
+the regulations are from the best achievable driving. The literature survey that preceded this report fixed four
+research questions:
+\begin{itemize}
+  \item \textbf{RQ1 (value of fatigue awareness).} At equal operating cost, how much crash risk can a fatigue-aware
+        policy remove compared with rule-following drivers?
+  \item \textbf{RQ2 (solver quality).} How close do masked deep RL, rollout over the rules, and rollout over the
+        learned policy get to the DP optimum?
+  \item \textbf{RQ3 (regulation probe).} Which rule set, US or EU, is closer to the fatigue-optimal rest pattern,
+        and can the learned behaviour be written as a simple rule?
+  \item \textbf{RQ4 (robustness).} Do the answers hold across a family of crash-risk models?
+\end{itemize}
+
+\paragraph{Contributions.}
+\begin{enumerate}
+  \item A fatigue- and lighting-aware crash-risk model inside an event-based simulator with the daily US and EU HOS
+        rules (Table~\ref{tab:hos}) enforced as action masks, with a \emph{family} of five hazard models so that every conclusion can be
+        checked for sensitivity to the risk assumption (Section~\ref{sec:formulation}).
+  \item A solver ladder on that simulator (DP on a discretised model, gated rollout, behaviour-cloned masked PPO
+        fine-tuned with look-ahead features), which measures how far each method is from the optimum
+        (Section~\ref{sec:methods}). The headline experiment (Section~\ref{sec:e2}) compares all of them against the
+        rule-following driver on 32 held-out trips, with confidence intervals over trips. We also report a negative
+        result: training the network to imitate rollout made it worse (Section~\ref{sec:improve}).
+  \item Answers to RQ1--RQ4: a cost-versus-risk frontier, a rest-pattern comparison with a law-like rule distilled
+        from the learned policy, and a robustness check across hazard models (Sections~\ref{sec:frontier}--\ref{sec:robust}).
+  \item A transfer study to 19 real Spanish routes and 60 new US routes built from public freight data, which
+        shows that PPO's failure on real routes was a training-distribution problem and how to fix it
+        (Section~\ref{sec:transfer}).
+  \item An extension to choosing the order of the stops, which is NP-hard, with a benchmark of compact
+        re-implementations of three neural routing methods (Section~\ref{sec:phaseb}).
+\end{enumerate}
+
+% =====================================================================================================
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Online decisions on long-haul routes.}
+Alcaraz et al.~\cite{alcaraz2022} model a truck's en-route decisions as an MDP with 14 state variables, decisions
+only at three kinds of events (stopped driving, arrived at a customer, finished a service), at most nine actions,
+and illegal actions removed rather than penalised. They compare a rule-based base policy, a DQN~\cite{mnih2015dqn}
+trained separately for each route, and an online rollout with Monte Carlo tree search. We adopt their event
+structure, masking and routes. We differ in adding fatigue and a state-dependent crash risk, a road choice, US
+rules, and a single learned policy for all routes instead of one per route.
+
+\paragraph{Scheduling under HOS rules.}
+Archetti and Savelsbergh~\cite{archetti2009} and Goel and Kok~\cite{goel2012} give polynomial algorithms for
+scheduling a fixed sequence of stops under US rules. Goel~\cite{goel2009}, Goel and Irnich~\cite{goel2017} and
+others combine routing with driver scheduling, and Goel and Vidal~\cite{goel2014} compare the US, Canadian, EU
+and Australian rules on cost and on a fatigue risk index computed \emph{after} planning. All of these plan
+deterministic schedules in advance, and rest matters only for legal feasibility. In our model rest also lowers
+risk, and the driver re-decides as random travel times unfold.
+
+\paragraph{Fatigue-aware scheduling and the evidence on crash risk.}
+Bowden and Ragsdale~\cite{bowden2018} add an alertness constraint from the Three-Process Model~\cite{akerstedt1997}
+to US-rule scheduling, and Fu and Ma~\cite{fu2022} add biomathematical fatigue constraints to long-haul routing.
+Both treat fatigue as a hard constraint on a deterministic plan. Our fatigue update has the shape of the
+homeostatic process S of the Three-Process Model, and we convert fatigue into a crash probability that is traded off
+against lateness. The evidence on that mapping is mixed. Jovanis et al.~\cite{jovanis2011} find crash odds rising
+with hours of driving and falling after breaks, while Hanowski et al.~\cite{hanowski2008} find no difference
+between driving hours 2 and 11 and a time-of-day pattern that follows traffic. This disagreement is why we treat
+the hazard as a family of models (Section~\ref{sec:hazard}).
+
+\paragraph{Rollout and approximate dynamic programming.}
+Our main online method is the one-step Monte Carlo rollout of Tesauro and Galperin~\cite{tesauro1997}, placed in
+dynamic programming by Bertsekas et al.~\cite{bertsekas1997rollout,bertsekas1999stochastic}: rollout is one step
+of policy iteration applied online, and with exact cost-to-go it is guaranteed to be no worse than its base
+policy~\cite{bertsekas2019}. Bertsekas~\cite{bertsekas2022} argues, from AlphaZero and TD-Gammon, that a policy
+trained offline is best used as the base of an online lookahead, which acts like a Newton step on top of the
+offline approximation. We test that argument directly by using our PPO policy as the base of rollout and
+measuring both against the DP optimum.
+
+\paragraph{Deep RL techniques.}
+We train with PPO~\cite{schulman2017ppo} and generalised advantage estimation~\cite{schulman2016gae}. HOS limits
+become invalid-action masks, which Huang and Onta\~n\'on~\cite{huang2022masking} show yields a valid policy
+gradient and scales far better than penalising invalid actions. Because a random legal policy almost never
+finishes a trip in our setting, we warm-start PPO by behaviour cloning on demonstrations from the rule driver
+with noise injected into the executed actions, as in DART~\cite{laskey2017dart}, so that the demonstrations also
+cover states off the driver's path. The survey also planned constrained RL
+(CPO~\cite{achiam2017cpo}) to trace a risk frontier and distributional RL (IQN~\cite{dabney2018iqn}) for a
+risk-averse objective, following the safe-RL taxonomy of Garc\'ia and Fern\'andez~\cite{garcia2015safe}. We
+explain in Section~\ref{sec:deviations} why these were replaced or dropped.
+
+\paragraph{Neural routing.}
+For the stop-ordering extension, attention-based constructive policies~\cite{kool2019} trained with POMO's
+multi-start baseline~\cite{kwon2020pomo} are the standard backbone. Hard time windows are their main weakness,
+which PIP's preventative masking~\cite{bi2024pip}, the construct-and-refine framework CaR~\cite{bi2025car} and the
+learned k-opt improver NeuOpt~\cite{ma2023neuopt} address. PyVRP~\cite{wouda2024pyvrp}, a hybrid genetic search,
+is the leading classical solver for routing with time windows.
+
+% =====================================================================================================
+\section{Problem formulation}
+\label{sec:formulation}
+
+\FloatBarrier
+\subsection{The trip as a finite-horizon MDP}
+
+\paragraph{Instance.} A trip is an ordered list of stops $0,1,\dots,n$; stop $k$ has a time window
+$[e_k,\ell_k]$ and a random service time. Between consecutive stops there are one or two roads: an interstate
+(longer, mostly lit, risk multiplier 1.0) and a rural highway (shorter, mostly unlit, multiplier 1.6). Each road
+is a sequence of segments that end at rest areas.
+
+\paragraph{Decision epochs.} Following~\cite{alcaraz2022}, decisions are made only at events: when the truck is
+ready to leave a stop, when it reaches the end of a road segment (a rest area), and when it arrives at a stop.
+Between events the system evolves without a decision. Every action advances time, so an episode is a finite,
+acyclic sequence of decisions; we truncate runaway episodes at 216~h (9 days) with a penalty of \usd{5,000}.
+
+\paragraph{State.} $s=(t,F,p,\mathbf{h},\mathbf{u})$: wall-clock time $t$; fatigue $F\in[0,1]$; position $p$
+(current stop, road and segment, and the phase: at a stop, ready to leave, or en route); the rule clocks
+$\mathbf{h}$ (driving since the last daily rest, duty window since the last daily rest, driving since the last
+break); and $\mathbf{u}$, the EU reduced rests and extended driving days still available. Time of day, and so
+night, is a function of $t$. Given this state the future is independent of the past, which is what makes the
+problem Markov: fatigue carries the effect of earlier decisions forward.
+
+\paragraph{Actions.} Eleven: \textsc{Drive}$_0$ and \textsc{Drive}$_1$ (start or continue on the interstate or
+the rural road), \textsc{Serve}, \textsc{Break} (30~min under US rules, 45~min under EU rules), and
+\textsc{Rest}$_r$ for $r\in\{2,4,6,8,9,10,11\}$~h. Actions that would break the active rule set are masked out,
+so a policy can never act illegally and switching regulations means switching masks.
+
+\paragraph{Transitions.} Segment speeds and service times are random: speed is multiplied by a truncated normal
+factor (s.d.\ 10\%, range $[0.6,1.15]$) and service time by one with s.d.\ 20\% (range $[0.5,1.8]$), following the
+noise model of~\cite{alcaraz2022}. Fatigue builds while driving, working or waiting, 1.3 times faster at night,
+and decays during rest:
+\begin{align}
+  \text{working for }\Delta t:&\quad F \leftarrow F + (1-F)\bigl(1-e^{-a\,\Delta t}\bigr),
+     \qquad a_{\text{drive}}=0.10,\ a_{\text{work}}=0.05,\ a_{\text{idle}}=0.03\ \mathrm{h}^{-1},\\
+  \text{resting for }r:&\quad F \leftarrow F\,e^{-b\,r}, \qquad b=0.30\ \mathrm{h}^{-1}.
+\end{align}
+While driving, a crash occurs with hazard (per hour), integrated in 15-minute substeps,
+\begin{equation}
+  \lambda(t) = \lambda_0\cdot\rho_{\text{road}}\cdot e^{\kappa F(t)}\cdot m_{\text{night}}(t,\text{lit})\cdot
+               m_{\text{traffic}}(t),
+  \label{eq:hazard}
+\end{equation}
+with $\lambda_0=4\times10^{-5}$, $\kappa=3$, and night multipliers 1.4 (lit) and 2.0 (unlit). A crash delays the
+truck by $1~\mathrm{h}+\mathrm{Exp}(\text{mean }2~\mathrm{h})$.
+
+\paragraph{Cost.} The per-step cost, summed over the episode and minimised in expectation, is
+\begin{equation}
+  c = 40\,\tfrac{\$}{\mathrm{h}}\cdot\text{time} + 0.6\,\tfrac{\$}{\mathrm{km}}\cdot\text{distance}
+      + \underbrace{300\,\$\cdot N_{\text{late}} + 100\,\tfrac{\$}{\mathrm{h}}\cdot\text{lateness}}_{\text{soft windows}}
+      + C_A\cdot\Pr(\text{crash}),
+  \label{eq:cost}
+\end{equation}
+with $C_A=\usd{200{,}000}$. We charge the crash term as its expectation over each segment rather than sampling
+it. This has the same mean but far less variance, which matters because crashes are rare (about 4 per 1000 trips);
+crashes are still sampled for their delay. Compared with the survey's planned reward, we dropped the HOS-violation
+penalty (masking makes violations impossible) and the separate fatigue penalty (fatigue already enters through the
+crash probability, so penalising it again would double-count).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Hours-of-service rules, enforced as action masks. Not modelled: sleeper-berth splits, the EU split break
+and split rest, and weekly limits.}
+\label{tab:hos}
+\begin{tabular}{lllll}
+\toprule
+ & Max.\ driving & Duty window & Daily rest & Break \\
+\midrule
+US   & 11 h & 14 h & 10 h & 30 min after 8 h of driving \\
+EU   & 9 h (10 h twice a week) & 13 h & 11 h (9 h up to 3 times) & 45 min after 4.5 h of driving \\
+None & -- & -- & 8 h resets the clocks & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\subsection{A family of crash-hazard models}
+\label{sec:hazard}
+Because the evidence on how crash risk depends on driving history is contested~\cite{jovanis2011,hanowski2008},
+we define five variants of Eq.~\eqref{eq:hazard} and report every conclusion across them. \emph{Combined} (the
+default) uses all factors. \emph{Fatigue} removes the night factor. \emph{Night} removes fatigue ($\kappa=0$) and
+strengthens the night factor. \emph{Traffic} removes fatigue and night and makes risk follow an hourly traffic
+profile, as Hanowski et al.\ suggest. \emph{Flat} is a constant hazard. The base rates of the variants are set so
+that the average hazard stays near $10^{-4}$ per driving hour.
+
+\FloatBarrier
+\subsection{Instances}
+\label{sec:instances}
+\begin{itemize}
+  \item \textbf{Synthetic trips:} 2--10 deliveries, legs of 250--850~km, each with an interstate and a rural road;
+        unlimited, used for training and for the controlled experiments.
+  \item \textbf{Alcaraz routes:} the 19 Spain$\to$Germany routes of~\cite{alcaraz2022} (4,000--6,000~km, 5--10 stops,
+        50--77~h of driving), taken from the authors' public code; held out for testing.
+  \item \textbf{US routes:} 60 routes we built from the FAF5 freight-flow lanes, OSRM road geometry with a real
+        alternative road per leg, and 1,915 federal truck-parking sites (median 1,773~km, 24~h of driving), split
+        48 for training and 12 for testing.
+\end{itemize}
+
+% =====================================================================================================
+\section{Methods}
+\label{sec:methods}
+
+\paragraph{Baselines.} The \emph{rule-following driver} drives as long as the active rules allow, takes the
+mandatory break, rests the legal minimum, and takes the fastest road; this is the driver of the proposal and the
+analogue of Alcaraz et al.'s base policy. Without rules, the \emph{fixed-$H$ driver} rests 10~h after every $H$
+hours of driving; $H=8$ is our reference without rules.
+
+\paragraph{DP on a discretised model.} Because every action advances time, the discretised problem is acyclic and
+can be solved exactly by backward induction (memoised expectimax over reachable states)~\cite{bertsekas2019}. We
+snap time to 0.5~h and fatigue to 0.04, replace the speed and service noise by 3-point Gauss--Hermite quadrature,
+charge the crash cost in expectation and ignore the delay a crash causes. The resulting greedy policy is then
+evaluated in the full stochastic simulator. It is optimal for the discretised model, not provably for the
+simulator, so we call it the \emph{DP reference}. Its simulated cost is an upper bound on the true optimum, so a
+policy's gap to the DP reference is a lower bound on its gap to the true optimum. Without rules DP takes about
+11~s per instance. With rule clocks the state space grows by orders of magnitude; we
+return to this in Section~\ref{sec:e2}.
+
+\paragraph{Gated one-step rollout.} At each decision, rollout estimates the cost-to-go of every legal action $a$ by
+simulating $S=16$ continuations that start with $a$ and then follow a base policy $\pi_0$, and picks the cheapest
+(Algorithm~\ref{alg:rollout}). All actions share the same $S$ noise sequences (common random numbers), so their
+comparison is paired. Plain rollout inherits the policy-improvement guarantee only with exact Q-factors. With 16
+samples and a heavy-tailed cost (a late delivery is a rare jump of \usd{300} or more), the argmin often selects actions
+that only \emph{look} better, and these small, unnecessary deviations add up to missed windows. We therefore deviate
+from the base action only when the paired difference is significant at one standard error ($z=1$); $z=0$
+recovers plain rollout.
+
+\begin{algorithm}[!htbp]
+\caption{Gated one-step rollout with common random numbers}
+\label{alg:rollout}
+\small
+\begin{algorithmic}[1]
+\Require state $s$, base policy $\pi_0$, simulations $S$, gate $z$
+\State draw noise sequences $\xi_1,\dots,\xi_S$ \Comment{shared by all actions}
+\For{each legal action $a$}
+  \For{$k=1,\dots,S$}
+    \State $Q_k(a) \gets c(s,a,\xi_k) + $ cost of following $\pi_0$ to the end of the trip under $\xi_k$
+  \EndFor
+\EndFor
+\State $b \gets \pi_0(s)$; \quad $a^\star \gets b$
+\For{each $a\neq b$}
+  \State $d_k \gets Q_k(a)-Q_k(b)$; \quad $\bar d \gets \mathrm{mean}(d)$; \quad $\mathrm{se} \gets \mathrm{sd}(d)/\sqrt{S}$
+  \If{$\bar d + z\cdot\mathrm{se} < 0$ \textbf{and} $\bar d$ is the lowest so far} \State $a^\star \gets a$ \EndIf
+\EndFor
+\State \Return $a^\star$
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Masked PPO with a behaviour-cloning warm start.} We train one policy per rule set with MaskablePPO from
+sb3-contrib~\cite{raffin2021sb3}, an implementation of PPO~\cite{schulman2017ppo} with invalid-action
+masking~\cite{huang2022masking}. The observation has 32 features: phase, time of day, night, elapsed time, fatigue,
+the rule clocks, the remaining legal driving, EU counters, the next stop's window and service time, the current
+segment's lighting and risk, both road options when leaving a stop, and the remaining driving. The mixed-instance
+models of Section~\ref{sec:transfer} add two trip-length features (deliveries left and hours to truncation). The
+observation is not the full state: the windows of the stops after the next one are not in it, so the policy
+cannot plan around them. The network is an MLP with two
+hidden layers of 128 units. With seven rest lengths, a uniformly random legal policy times out in every episode, so
+PPO from scratch learns only to rest. We therefore first clone the rule-following driver (the fixed-8~h driver without
+rules) from 3,000 demonstration episodes in which 15\% of the executed actions are random while the label is
+always the driver's action, so the demonstrations also cover states off the driver's path (noise injection as in
+DART~\cite{laskey2017dart}; unlike DAgger~\cite{ross2011dagger}, the learner never chooses the states), and then train with
+PPO for 400k environment steps (discount $\gamma=1$, since the objective is the undiscounted trip cost). The
+learned policy is used both alone and as the base policy of rollout, as Bertsekas~\cite{bertsekas2022} suggests.
+
+\paragraph{Fine-tuning with look-ahead features.} The 32 features describe only the next stop, so the policy cannot
+see that resting now will make a later window impossible. We widened the input to 43 features: the two trip-length
+features of the mixed models and, for each of the next three unserved stops, the projected slack to its window
+opening and closing for a driver who continues now and takes only the breaks and rests the rules force. The new input
+weights start at zero, so the widened network first acts exactly as before. We then continued PPO for 1M steps with
+settings meant for improving an already good policy: the learning rate decays linearly to zero and is chosen from
+$\{3\times10^{-5},10^{-4},3\times10^{-4}\}$; a target KL divergence of 0.01 stops an update early once the policy has
+moved that far; rollouts and batches are larger (1024 steps $\times$ 8 environments, batches of 512, 5 epochs); there
+is no entropy bonus; and the training trips come from their own seed range. Every 100k steps the policy is scored on
+16 validation trips (20 runs each, the same noise for every candidate), and the best checkpoint over all learning
+rates is kept only if it beats the starting model there. We did not separate the effect of the new features from
+that of the extra training and the new settings.
+
+\paragraph{Mixed-instance training.} Our first PPO policies were trained on synthetic 3-delivery trips only. For
+the transfer study (Section~\ref{sec:transfer}) each episode instead draws a US training route (40\%), a synthetic
+trip with 2--8 deliveries (30\%), or a long Alcaraz-like trip (30\%).
+
+% =====================================================================================================
+\section{Experimental setup}
+\label{sec:setup}
+
+\paragraph{Protocol.} Every policy sees the same noise seeds (common random numbers), so every comparison is
+paired. We report the mean paired cost difference against a reference policy, as a percentage of the reference's
+mean cost, with a 95\% confidence interval; $\pm$ denotes the half-width. Episodes on the same instance share that
+instance and are not independent, so the instance is the unit of analysis: each instance contributes its mean
+paired difference, and the interval is a $t$-interval over instances. (Treating all (instance, seed) pairs as
+independent gives intervals 2--5 times narrower, which would overstate what we know about new instances.) Test instances and test seeds are disjoint from
+training ones, and the Alcaraz and US test routes are never used in training. PPO results on real routes are
+averaged over three training seeds, with the range reported. Everything runs on a laptop CPU (10 cores): one PPO
+model trains in about 10 minutes, the first synthetic experiment suite runs in about 9 minutes, and the 32-trip
+evaluation of Section~\ref{sec:e2} in about an hour on 6 cores.
+
+\paragraph{How the parameters were chosen.} Table~\ref{tab:params} lists every parameter that appears in this
+report, its value, and how we arrived at it. Model parameters were set from published magnitudes before
+running the experiments and were not tuned to make any method look good. Parameters that drive the conclusions
+(the hazard model and the crash cost) are swept instead of trusted.
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\caption{Parameters and how their values were chosen.}
+\label{tab:params}
+\begin{tabular}{p{3.3cm}p{2.9cm}p{9.0cm}}
+\toprule
+Parameter & Value & How it was chosen \\
+\midrule
+\multicolumn{3}{l}{\emph{Model}} \\
+Fatigue build-up $a_{\text{drive}}$, recovery $b$ & 0.10, 0.30 h$^{-1}$ &
+  Shape of process S of the Three-Process Model~\cite{akerstedt1997}; set so that 11~h of driving gives $F\approx0.67$
+  and a 10~h rest restores a fresh driver ($e^{-3}\approx0.05$). Set once and not tuned; checked by E1
+  (Section~\ref{sec:e1}). \\
+$a_{\text{work}}$, $a_{\text{idle}}$, night factor & 0.05, 0.03, 1.3 & Set by hand, below the driving rate; not tuned. \\
+Base hazard $\lambda_0$ & $4\times10^{-5}$/h & About 1.7 police-reported large-truck crashes per million miles, roughly
+  $10^{-4}$ per driving hour; the multipliers bring the average back to that level. \\
+Fatigue sensitivity $\kappa$ & 3 & A driver 11~h behind the wheel ($F\approx0.67$) is about $7\times$ riskier, the order of
+  the relative risks by driving hour in~\cite{jovanis2011}. Set to 0 in three hazard variants. \\
+Night multipliers & 1.4 lit, 2.0 unlit & Set by hand and not tuned; calibration on crash data is future work. \\
+Crash cost $C_A$ & \usd{200,000} & Order of FMCSA per-crash cost estimates; swept from 0 to \usd{3.2}M in Section~\ref{sec:frontier}. \\
+Time, distance costs & \usd{40}/h, \usd{0.6}/km & Set by hand at the order of magnitude of truck operating costs; not tuned. \\
+Lateness costs & \usd{300} + \usd{100}/h & Set by hand so that a late delivery costs more than the hours saved by driving on; not tuned. \\
+Noise & s.d.\ 10\% speed, 20\% service & Follows the noise model of~\cite{alcaraz2022}. \\
+Rest lengths & 2, 4, 6, 8, 9, 10, 11 h & All legal daily-rest minimums (US 10, EU 11 and reduced 9) plus shorter naps. \\
+\midrule
+\multicolumn{3}{l}{\emph{Methods}} \\
+DP grid & 0.5 h $\times$ 0.04 fatigue & Checked on 6 of the E2 trips against a grid twice as fine (0.25~h $\times$ 0.02): the finer DP is $1.6\%\pm0.9$ cheaper, at 3.5 times the run time. The reference is therefore about 1--2\% above the optimum (Section~\ref{sec:e2}). \\
+Rollout simulations $S$ & 16 & Set once to keep rollout affordable (8 was used only in an early timing test); not tuned. The gate below compensates for the noise of a small $S$. \\
+Rollout gate $z$ & 1 & Introduced after plain rollout ($z=0$) did worse than its base policy; $z=0$ and $z=1$ are both
+  reported in Section~\ref{sec:e2}. No other values were tried. \\
+PPO learning rate, clip, entropy & $10^{-4}$, 0.1, 0.001 & The first runs, without a warm start, used $3\times10^{-4}$, 0.2 and 0.01. We lowered all three when we added behaviour cloning, so that PPO would not undo the cloned policy. No further search. \\
+PPO rollout length, batch, GAE $\lambda$ & 512 $\times$ 8 envs, 256, 0.95 & Set once; $\lambda$ is the Stable-Baselines3 default. Not tuned. \\
+PPO discount $\gamma$ & 1 & The objective is the undiscounted trip cost; episodes are finite. \\
+PPO network & MLP 128--128 & Set once; no other sizes were tried. \\
+PPO steps & 400k & Used for every PPO model; not tuned. \\
+Fine-tuning learning rate & $3\times10^{-4}$, linear decay & Best of $\{3\times10^{-5},10^{-4},3\times10^{-4}\}$ on 16
+  validation trips (seeds disjoint from training and test), in all three rule sets. \\
+Fine-tuning schedule & 1M steps; 1024 $\times$ 8, batch 512, 5 epochs; target KL 0.01; no entropy &
+  Set once before running, for improving a good policy (smaller, lower-variance steps); not tuned. Checkpoint chosen
+  every 100k steps on the validation trips. \\
+Look-ahead stops & 3 & Set by hand; not tuned. \\
+Imitation of rollout & 1,000 episodes (21--26k states), 10\% random actions, $\le$40 epochs, lr $3\times10^{-4}$ &
+  Set once; training stopped at the epoch with the lowest held-out regret. Not tuned further after the validation
+  failure (Section~\ref{sec:improve}). \\
+BC demonstrations & 3,000 episodes, 15\% random, 30 epochs & The first models used 2,000 episodes and 20 epochs; the final models use the larger values. Not tuned further. \\
+Training mix & 40/30/30\% & The first value we set; 30/20/50\% was also tested (Table~\ref{tab:eu}). \\
+Rule-search grid & $B\in\{2,3,4,\infty\}$, $D\in\{4,\dots,10,\infty\}$ & Best $(B,D)$ chosen on 8 separate training
+  instances, then tested once on the E2 instances. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================================================
+\section{Results}
+
+\FloatBarrier
+\subsection{E1: does the model push the driver to an extreme?}
+\label{sec:e1}
+Before comparing solvers, we check that the model does not make an extreme policy, such as never resting or
+resting constantly, optimal. Without rules we evaluate fixed ``rest every $H$ hours'' drivers under each hazard model
+(Table~\ref{tab:e1}). When risk depends on fatigue (\emph{combined}, \emph{fatigue}), the best $H$ is interior
+(8 or 11~h) and never resting costs 8--16\% more. When it does not (\emph{night}, \emph{traffic}, \emph{flat}),
+the best $H$ moves to 11--14~h and never resting is within 1\% of the best. The parameters therefore do not force
+an extreme, and the hazard model changes the answer, which is why we report every later result across the family.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{E1: mean cost (\$) of fixed rest rules without HOS rules, per hazard model. Best per row in bold.}
+\label{tab:e1}
+\begin{tabular}{lrrrrrr}
+\toprule
+Hazard model & $H=4$ & 6 & 8 & 11 & 14 & never \\
+\midrule
+combined & 4921 & 3556 & \textbf{3110} & 3222 & 3463 & 3596 \\
+fatigue  & 4798 & 3458 & 3080 & \textbf{3064} & 3191 & 3319 \\
+night    & 4983 & 3486 & 2831 & \textbf{2709} & 2752 & 2734 \\
+traffic  & 4770 & 3303 & 2909 & 2730 & \textbf{2697} & 2703 \\
+flat     & 4856 & 3380 & 2881 & 2717 & 2714 & \textbf{2712} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\subsection{E2: how close each method gets to the optimum (RQ2)}
+\label{sec:e2}
+
+This is our main experiment. Every method is run on 32 held-out synthetic trips with three deliveries each, 10 runs
+per trip, all on the same noise seeds, and we report confidence intervals over trips (Table~\ref{tab:e2}). It was run after fine-tuning
+(Section~\ref{sec:improve}), so it includes PPO before and after. A first run on the first 8 of these trips, before
+fine-tuning, is what the frontier, rest-pattern and robustness analyses (Sections~\ref{sec:frontier}--\ref{sec:robust})
+build on. Its numbers agree with Table~\ref{tab:e2} within their intervals: for example, rollout over PPO was
+$+3.6\%\pm1.9$ from the DP reference there and is $+3.2\%\pm0.9$ here.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{E2: 32 held-out synthetic trips, 10 runs each. Cost and expected crashes are means; differences are paired,
+with 95\% CIs over trips. ``No-rules DP'': the DP reference without rules. ``Break rule'': the rule of
+Section~\ref{sec:rest} added to the reference driver.}
+\label{tab:e2}
+\begin{tabular}{llrrrr}
+\toprule
+Rules & Policy & Cost (\$) & Crashes / 1000 & vs.\ reference driver & vs.\ no-rules DP \\
+\midrule
+\multirow{9}{*}{none}
+ & DP reference (discretised) & \textbf{2729} & 2.14 & $-11.6\% \pm 2.2$ & -- \\
+ & Rollout over fine-tuned PPO & 2742 & 2.21 & $-11.2\% \pm 2.0$ & $+0.5\% \pm 0.3$ \\
+ & Fine-tuned PPO & 2790 & 2.38 & $-9.7\% \pm 2.1$ & $+2.2\% \pm 0.6$ \\
+ & Rollout over PPO & 2816 & 2.49 & $-8.8\% \pm 1.9$ & $+3.2\% \pm 0.9$ \\
+ & Rollout over fixed-8 h & 2861 & 2.50 & $-7.3\% \pm 1.1$ & $+4.9\% \pm 1.5$ \\
+ & PPO before fine-tuning & 2952 & 3.30 & $-4.4\% \pm 1.6$ & $+8.2\% \pm 1.5$ \\
+ & Fixed 8 h + break rule & 3034 & 3.02 & $-1.7\% \pm 1.4$ & $+11.2\% \pm 3.3$ \\
+ & Fixed 8 h (reference) & 3088 & 3.62 & -- & $+13.2\% \pm 2.4$ \\
+ & Never rest & 3712 & 7.19 & $+20.2\% \pm 5.6$ & $+36.0\% \pm 6.9$ \\
+\midrule
+\multirow{7}{*}{US}
+ & Rollout over fine-tuned PPO & \textbf{2845} & 2.37 & $-6.2\% \pm 1.4$ & $+4.3\% \pm 1.8$ \\
+ & Fine-tuned PPO & 2895 & 2.70 & $-4.5\% \pm 1.8$ & $+6.1\% \pm 2.1$ \\
+ & Rollout over PPO & 2911 & 2.63 & $-4.0\% \pm 1.5$ & $+6.7\% \pm 2.1$ \\
+ & Rollout over US driver & 2913 & 2.61 & $-4.0\% \pm 1.3$ & $+6.7\% \pm 1.9$ \\
+ & US driver + break rule & 2951 & 2.98 & $-2.7\% \pm 1.4$ & $+8.1\% \pm 2.7$ \\
+ & US driver (reference) & 3032 & 3.66 & -- & $+11.1\% \pm 2.4$ \\
+ & PPO before fine-tuning & 3040 & 3.48 & $+0.3\% \pm 2.1$ & $+11.4\% \pm 3.0$ \\
+\midrule
+\multirow{7}{*}{EU}
+ & Rollout over fine-tuned PPO & \textbf{2932} & 2.47 & $-6.6\% \pm 2.1$ & $+7.4\% \pm 2.9$ \\
+ & Rollout over PPO & 2938 & 2.47 & $-6.4\% \pm 2.0$ & $+7.6\% \pm 3.2$ \\
+ & Rollout over EU driver & 2938 & 2.48 & $-6.4\% \pm 1.8$ & $+7.7\% \pm 2.9$ \\
+ & Fine-tuned PPO & 3024 & 2.95 & $-3.7\% \pm 2.1$ & $+10.8\% \pm 3.6$ \\
+ & PPO before fine-tuning & 3095 & 3.04 & $-1.4\% \pm 1.0$ & $+13.4\% \pm 4.0$ \\
+ & EU driver + break rule & 3118 & 3.02 & $-0.7\% \pm 2.0$ & $+14.3\% \pm 4.3$ \\
+ & EU driver (reference) & 3139 & 3.09 & -- & $+15.0\% \pm 3.7$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The ranking is DP $<$ rollout $<$ PPO $<$ rule-based drivers, and fine-tuning moved PPO most of the way.}
+Without rules, rollout over the fine-tuned PPO is within $0.5\%\pm0.3$ of the DP reference, and the fine-tuned PPO
+alone within $2.2\%\pm0.6$, against $8.2\%\pm1.5$ before fine-tuning. The reference itself is not exact: on 6 of
+these trips, DP on a grid twice as fine is $1.6\%\pm0.9$ cheaper, so the gaps to the true optimum are about 1--2
+points larger than these. Rollout improves every base policy, and the
+better the base policy, the better the rollout: rollout gains $7.3\%$ over the fixed-8~h driver, $4.6\%\pm0.8$ over
+PPO before fine-tuning and $1.7\%\pm0.4$ over the fine-tuned PPO, and rollout over the fine-tuned PPO is
+$4.2\%\pm1.3$ cheaper than rollout over the fixed-8~h driver. This is the ``offline training plus online lookahead''
+effect that Bertsekas~\cite{bertsekas2022} describes. Under US rules, fine-tuning turns a PPO that was no better than
+the driver ($+0.3\%\pm2.1$) into one that is $4.5\%\pm1.8$ cheaper, and rollout over it is the best legal policy we
+have ($-6.2\%\pm1.4$, and $2.3\%\pm0.8$ better than rollout over the driver). Under EU rules fine-tuning helps less
+($2.3\%\pm2.1$ over PPO before fine-tuning), and the three rollouts are within 0.2\% of each other.
+
+\paragraph{The savings are mostly lower risk, not shorter trips.} Expected crashes per 1000 trips fall from 3.66 (US
+driver) to 2.37 (rollout over the fine-tuned PPO), and from 7.19 (never rest) to 2.14 (DP), while the mean trip
+duration of every policy stays between 37.7 and 39.6~h (Figure~\ref{fig:e2}).
+
+\paragraph{Gating matters.} In the first run (8 trips), gated rollout was cheaper than plain rollout ($z=0$) over the
+same driver by $2.0\%\pm1.9$ under US rules and $2.2\%\pm1.2$ under EU rules ($0.8\%\pm2.2$ without rules, not
+significant). Without the gate, rollout can be worse than its own base policy on individual trips, which the
+policy-improvement guarantee rules out only for exact Q-factors.
+
+\paragraph{How far are the regulations from optimal?} DP under the rules is not tractable at a grid we trust: with
+the clocks snapped to 1~h, US DP needs up to 20 million states and 47 minutes per instance. On the 8 trips of the
+first run its policy was 1.3~h late on average and not distinguishable from rollout ($+3.5\%\pm9.6$), so it is an
+approximation, not an optimum. EU DP did not finish at a 1~h grid within the 17~GB of memory available. We therefore
+measure every policy against the \emph{no-rules} DP reference, which approximates from above the no-rules optimum, a
+lower bound on any legal policy (last column of Table~\ref{tab:e2}). Drivers who follow the regulations to the letter
+end up $11.1\%\pm2.4$ (US) and $15.0\%\pm3.7$ (EU) above it. The US driver is $3.4\%\pm3.5$ cheaper than the EU
+driver, which is not significant, and the windows favour it (Section~\ref{sec:discussion}). Under the same rules,
+rollout over the fine-tuned PPO closes about 60\% (US) and half (EU) of that gap. The remaining 4--7\% is an upper
+bound on what the regulation itself costs under our risk model.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{e2_delay_vs_risk.png}
+\caption{Mean trip duration versus expected crashes of each policy in E2 (32 trips; mean cost in brackets).
+Learned and lookahead policies move down: much lower risk for at most about an hour more on the road.}
+\label{fig:e2}
+\end{figure}
+
+\FloatBarrier
+\subsection{Improving the learned policy: fine-tuning worked, imitating rollout did not}
+\label{sec:improve}
+
+Rollout over PPO was much better than PPO alone. Since rollout is one step of policy iteration on its base
+policy~\cite{bertsekas2022}, a natural next step is to move that improvement into the network itself, so that it
+costs nothing at run time. We tried two ways to do this (Table~\ref{tab:improve}).
+Both chose models on 16 validation trips (20 runs each) whose seeds are disjoint from the training and test trips.
+
+\paragraph{Imitating rollout (a negative result).} This is approximate policy iteration by
+classification~\cite{lagoudakis2003classification}, also called expert iteration~\cite{anthony2017exit}. We ran PPO,
+with 10\% random actions, on 1,000 fresh training trips, labelled every state that has more than one legal action with
+the gated rollout action and rollout's 16-sample Q-values, and trained the network on these labels, starting from PPO.
+Plain cross-entropy treats every state alike, although in many states the legal actions cost almost the same. We
+therefore also weighted each state by the margin of its label over the next-best action, a cost-sensitive surrogate
+in the spirit of~\cite{lazaric2016cbpi}, and stopped training at the epoch with the lowest regret on held-out labelled
+states. Training did what it was asked: held-out regret fell by 5--49\% and the share of states where the network
+picks rollout's action rose from 0.35--0.52 to 0.55--0.63. Yet every candidate was \emph{worse} on the validation
+trips than the PPO it started from, by 6--22\% (significantly in 5 of 6 cases), with either loss and in every rule
+set, so none was kept. The labels are rollout's choices on the states PPO visits. A network that copies 60\% of them
+drives into other states, where its errors compound and the labels say nothing. DAgger-style further
+iterations~\cite{ross2011dagger} would collect labels in those states, but each iteration first has to beat the
+previous model on validation, and the first never did.
+
+\paragraph{Fine-tuning PPO} (Section~\ref{sec:methods}) worked. On the validation trips the fine-tuned models beat
+their starting point by $6.2\%\pm1.6$ (no rules), $4.7\%\pm1.6$ (US) and $1.1\%\pm1.0$ (EU), all with the largest
+learning rate. On the 32 test trips the gains are similar, $5.5\%\pm1.2$, $4.8\%\pm1.6$ and $2.3\%\pm2.1$, so the
+model selection did not overfit the validation trips. The fine-tuned policies drive differently. Without rules, the
+network now rests 4.7 times per trip, after 5.5~h of driving on average, instead of 1.5 times after 8.0~h. Under US
+rules it keeps the driver's single long rest but takes 7.5 breaks per trip instead of almost none: the ``break every 2
+hours'' rule of Section~\ref{sec:rest}, found by the network on its own.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Two attempts to improve PPO. Validation: paired change against the starting PPO on 16 validation trips
+(negative = better). Regret: mean held-out regret per labelled state (\$), weighted loss. Test: fine-tuned vs.\ PPO
+before fine-tuning on the 32 E2 trips.}
+\label{tab:improve}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Imitating rollout} & \multicolumn{2}{c}{Fine-tuning PPO} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Rules & Validation (weighted / plain loss) & Regret & Validation & Test \\
+\midrule
+none & $+9.2\%\pm6.1$ / $+6.9\%\pm4.7$ & 84 $\to$ 46 & $\mathbf{-6.2\%\pm1.6}$ & $\mathbf{-5.5\%\pm1.2}$ \\
+US & $+22.0\%\pm10.5$ / $+11.4\%\pm8.9$ & 81 $\to$ 77 & $\mathbf{-4.7\%\pm1.6}$ & $\mathbf{-4.8\%\pm1.6}$ \\
+EU & $+11.9\%\pm5.1$ / $+5.7\%\pm6.3$ & 112 $\to$ 74 & $\mathbf{-1.1\%\pm1.0}$ & $-2.3\%\pm2.1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\subsection{The cost versus crash-risk frontier (RQ1)}
+\label{sec:frontier}
+The survey planned to trace this frontier with constrained RL. On these instances the no-rules DP is exact and fast,
+so we trace it directly: we solve DP for crash costs $C_A$ from \usd{0} to \usd{3.2}M and record each DP policy's
+operating cost (time, distance and lateness) and expected crashes. Every policy of the first E2 run (8 trips,
+PPO before fine-tuning) is then placed against this frontier (Figure~\ref{fig:frontier}, Table~\ref{tab:frontier}). We use only the DP points,
+without interpolation, so the distances are conservative.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{frontier.png}
+\caption{Operating cost versus expected crashes. Green: the best achievable trade-off without rules (DP, swept over
+$C_A$). Points: every policy at $C_A=\usd{200}$k.}
+\label{fig:frontier}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Distance to the frontier. ``Excess risk'': crash rate above the lowest rate achievable at no higher
+operating cost. ``Excess cost'': operating cost above the cheapest schedule at no higher risk.}
+\label{tab:frontier}
+\begin{tabular}{llrrrr}
+\toprule
+Rules & Policy & Crashes / 1000 trips & Operating cost & Excess risk & Excess cost \\
+\midrule
+US & US driver & 4.02 & \$2,308 & $+78\%$ & $+2.8\%$ \\
+US & PPO & 3.63 & \$2,311 & $+61\%$ & $+2.9\%$ \\
+US & Rollout over PPO & 2.62 & \$2,402 & $\mathbf{+33\%}$ & $+7.0\%$ \\
+EU & EU driver & 3.22 & \$2,449 & $+64\%$ & $+9.1\%$ \\
+EU & PPO & 3.05 & \$2,391 & $+55\%$ & $+6.5\%$ \\
+EU & Rollout over PPO & 2.44 & \$2,472 & $\mathbf{+24\%}$ & $+10.1\%$ \\
+none & Rest every 8 h & 3.54 & \$2,388 & $+80\%$ & $+6.4\%$ \\
+none & Rollout over PPO & 2.52 & \$2,299 & $+12\%$ & $+2.4\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The rule-following drivers are inefficient mainly in risk, not in time: at the same operating cost, a schedule with
+about 40\% fewer expected crashes exists (US: 2.25 instead of 4.02 per 1000 trips; EU: 1.97 instead of 3.22), while
+at the same risk they pay only 3--9\% more. Rollout over PPO cuts the excess risk from 78\% to 33\% (US) and from
+64\% to 24\% (EU), paying for it with some operating cost; at $C_A=\usd{200}$k it still has the lowest total cost.
+The frontier is flat and then steep: going from 5.2 to 2.3 crashes per 1000 trips costs almost nothing, while
+each further reduction below about 2 per 1000 costs a lot.
+
+\FloatBarrier
+\subsection{What the policy does differently, written as a rule (RQ3)}
+\label{sec:rest}
+
+We record every rest and break each policy takes on the 8 trips of the first E2 run (Figure~\ref{fig:rest},
+Table~\ref{tab:rest}). Under US rules, rollout over PPO rests after a median 4.9~h of driving instead of 9.4~h,
+takes 2--3 rests per trip (about half of them 2--4~h naps) and about 4 breaks instead of 0.1, and reaches each rest
+about half as tired (fatigue 0.33 vs.\ 0.70). PPO before fine-tuning stays close to the driver it was cloned from;
+most of the change in behaviour comes from rollout (Section~\ref{sec:improve} shows what fine-tuning changed). The DP reference without rules stops very often and briefly: about 9.4
+stops per trip, typically after about 1~h of driving, for a median of 1.5~h (its 28.8 breaks per trip are mostly
+taken back to back, three at a time), and almost never a long rest. Decisions are only possible at rest areas,
+about 1.1~h of driving apart, so this is close to ``stop at every rest area''. It follows from the model (the hazard
+is convex in fatigue, and a break recovers fatigue as fast as a rest), so this part is model-specific.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{rest_patterns.png}
+\caption{When each policy rests: one dot per rest of 2~h or longer, by hours driven before it and by clock hour;
+bar = median; shaded = night.}
+\label{fig:rest}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Rest pattern per trip (means). ``Short'' rests are 2--4 h; ``rests'' exclude breaks.}
+\label{tab:rest}
+\begin{tabular}{llrrrrr}
+\toprule
+Rules & Policy & Rests & Short & Breaks & Median h driven before rest & Fatigue at rest \\
+\midrule
+none & Rest every 8 h & 1.2 & 0 & 0 & 8.5 & 0.66 \\
+none & Rollout over PPO & 2.7 & 1.5 & 4.8 & 5.0 & 0.31 \\
+none & DP optimum & 1.2 & 1.2 & 28.8 & 7.1 & 0.29 \\
+US & US driver & 1.0 & 0 & 0.1 & 9.4 & 0.70 \\
+US & Rollout over PPO & 2.6 & 1.4 & 4.3 & 4.9 & 0.33 \\
+EU & EU driver & 1.3 & 0 & 2.1 & 8.7 & 0.56 \\
+EU & Rollout over PPO & 2.4 & 1.1 & 3.9 & 6.2 & 0.35 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{EU rules sit closer to the fatigue-optimal pattern than US rules.} EU drivers take 2.1 breaks per trip
+(one every 4.5~h of driving) against 0.1 for US drivers, and their rests are closer to DP's in Wasserstein
+distance (hours driven before a rest: 2.0 vs.\ 2.6; rest length: 6.8 vs.\ 7.8).
+
+\paragraph{The strategy as a rule.} We searched a family of rules a regulation could state using only hours of
+driving, which tachographs and electronic logging devices already record: \emph{the existing rules, plus a break
+after every $B$ hours of driving and a daily rest after $D$ hours}. Under US rules the best rule, chosen on 8
+separate training instances, is ``\emph{a 30-minute break every 2 hours of driving}''. On the 8 trips of the first
+E2 run it was $-4.8\%\pm2.3$ against the US driver. On all 32 held-out trips it is $-2.7\%\pm1.4$, about two thirds of
+the $-4.0\%\pm1.3$ of rollout over the same driver and not significantly worse than it ($+1.3\%\pm1.4$), with no
+learning or lookahead at run time (Table~\ref{tab:e2}). The fine-tuned PPO converged to the same habit
+(Section~\ref{sec:improve}). Under EU rules the best rule (a break every 4~h) adds nothing significant
+($-0.7\%\pm2.0$), because the EU already requires a break every 4.5~h. A first
+attempt to distil rollout into a depth-3 decision tree failed (it either never rested or rested so often that
+trips timed out).
+
+\FloatBarrier
+\subsection{Robustness across the hazard family (RQ4)}
+\label{sec:robust}
+Table~\ref{tab:robust} repeats the key comparisons under all five hazard models. PPO was trained only on the
+combined model, so this check uses rollout over the rule-following drivers.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Paired gaps (95\% CI over the 8 trips of the first E2 run) under each hazard model. ``vs.\ optimum'': the no-rules DP
+reference under the same hazard model. Bold: the interval excludes zero.}
+\label{tab:robust}
+\begin{tabular}{lccccc}
+\toprule
+Hazard & US driver & EU driver & Rollout & Rollout & US + break \\
+model & vs.\ optimum & vs.\ optimum & vs.\ US driver & vs.\ EU driver & every 2 h \\
+\midrule
+combined & $\mathbf{+14.8\%\pm7.1}$ & $\mathbf{+14.1\%\pm8.1}$ & $\mathbf{-5.4\%\pm3.7}$ & $\mathbf{-3.7\%\pm1.8}$ & $\mathbf{-4.8\%\pm2.3}$ \\
+fatigue  & $\mathbf{+15.1\%\pm6.9}$ & $\mathbf{+15.3\%\pm7.7}$ & $\mathbf{-3.8\%\pm3.2}$ & $\mathbf{-3.7\%\pm1.9}$ & $\mathbf{-4.3\%\pm1.9}$ \\
+traffic  & $\mathbf{+11.4\%\pm7.0}$ & $\mathbf{+16.1\%\pm8.3}$ & $-1.9\%\pm2.8$ & $-3.8\%\pm3.9$ & $+0.5\%\pm0.7$ \\
+night    & $+4.0\%\pm6.5$  & $\mathbf{+9.9\%\pm8.1}$  & $-0.6\%\pm0.8$ & $-2.1\%\pm2.3$ & $\mathbf{+0.8\%\pm0.6}$ \\
+flat     & $+2.9\%\pm6.5$  & $\mathbf{+8.0\%\pm7.8}$  & $-0.6\%\pm1.5$ & $-1.9\%\pm3.4$ & $+0.6\%\pm0.6$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With 8 trips the intervals are wide, so we separate what the data support from what they only suggest. Rollout is
+never worse than the rule-following driver (every point estimate is negative), but it is significantly better only
+when risk is fatigue-driven (\emph{combined}, \emph{fatigue}); under the other three models its gain of 0.6--3.8\%
+is within the noise. The rule-following drivers are significantly above the no-rules reference under the
+fatigue-driven and traffic models (11--16\%), and the EU driver under every model; the US driver's 3--4\% gap under
+the \emph{night} and \emph{flat} models is not significant. ``Break every 2 hours'' helps significantly only when risk
+is fatigue-driven; under the other three models it costs 0.5--0.8\%, significantly so under \emph{night}. Its benefit
+is therefore a conclusion about fatigue-driven risk, not a general one. When risk does not depend on fatigue, the
+point estimates put the US driver closer to the reference than the EU driver, as expected if the EU's extra breaks
+cost time without lowering risk; but the two are never significantly different, and the windows favour the US
+driver (Section~\ref{sec:discussion}).
+
+\FloatBarrier
+\subsection{Transfer to real routes}
+\label{sec:transfer}
+
+Table~\ref{tab:transfer} evaluates the policies on held-out real routes. Rollout needs only the simulator and a
+base policy, so it transfers: it is 1.8--13.2\% cheaper than the rule-following driver on every route set. PPO trained
+only on synthetic 3-delivery trips does not: it is 13--68\% \emph{worse} than the driver in five of six settings (the
+exception is EU rules on the Alcaraz routes, $+2.0\%\pm2.3$), and under US rules every Alcaraz trip times out, because it learned to over-rest in states it never saw. With the same algorithm, network
+and budget, training on the mixed distribution of Section~\ref{sec:methods} moves PPO to matching or beating the
+driver in 5 of 6 settings, and time-outs on the US test routes fall from about 20\% to 0--2\%.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Held-out real routes: paired difference to the rule-following driver (fixed-8 h without rules), with 95\%
+CIs over routes. PPO, mixed: mean over 3 training seeds [range].}
+\label{tab:transfer}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{US test routes (12)} & \multicolumn{3}{c}{Alcaraz routes (19)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Rules & PPO, synthetic & PPO, mixed & Rollout & PPO, synthetic & PPO, mixed & Rollout \\
+\midrule
+none & $+12.9\%\pm11.1$ & $\mathbf{-7.5\%}$ [$-8.6$, $-6.8$] & -- & $+33.0\%\pm19.5$ & $\mathbf{-8.7\%}$ [$-10.3$, $-7.0$] & -- \\
+US & $+67.6\%\pm32.9$ & $\pm0.0\%$ [$-0.3$, $+0.3$] & $\mathbf{-1.8\%\pm1.7}$ & $+50.0\%\pm14.5$ & $-7.5\%$ [$-11.7$, $-2.5$] & $\mathbf{-13.2\%\pm3.2}$ \\
+EU & $+49.1\%\pm32.6$ & $-2.4\%$ [$-4.4$, $+0.5$] & $\mathbf{-4.4\%\pm3.0}$ & $+2.0\%\pm2.3$ & $+17.1\%$ [$-7.5$, $+36.5$] & $\mathbf{-11.1\%\pm2.4}$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{The EU long-trip failure.} Under EU rules on multi-day trips, two of three PPO seeds time out (60\% and
+96\% of Alcaraz trips). EU rules allow only three reduced 9~h rests per week. After those, a 9 or 10~h rest is still
+legal but no longer resets the driving clocks, and these seeds keep taking them, wasting 9--10~h each time. We tested
+two fixes with three seeds each (Table~\ref{tab:eu}). Masking the rests that can no longer qualify is the better fix:
+it brings the worst seed from $+36.5\%$ to $+6.7\%$ and removes time-outs in two of three seeds, while leaving the driver
+and rollout unchanged. One seed still times out on 22\% of Alcaraz trips, and we have not diagnosed why.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{EU rules, PPO vs.\ the EU driver: mean over 3 seeds [range], and the share of trips that time out per seed.}
+\label{tab:eu}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Variant & US test: cost & US test: time-outs & Alcaraz: cost & Alcaraz: time-outs \\
+\midrule
+Mixed PPO & $-2.4\%$ [$-4.4$, $+0.5$] & 0 / 0 / 2\% & $+17.1\%$ [$-7.5$, $+36.5$] & 60 / 0 / 96\% \\
+(a) oversample long trips (50\%) & $-1.1\%$ [$-1.3$, $-0.9$] & 0 / 0 / 0\% & $+6.5\%$ [$-6.2$, $+29.3$] & 100 / 1 / 2\% \\
+(b) mask rests that cannot qualify & $-0.5\%$ [$-4.7$, $+3.7$] & 0 / 0 / 0\% & $+0.3\%$ [$-3.2$, $+6.7$] & 0 / 0 / 22\% \\
+Rollout (EU driver) & $-4.4\%\pm3.0$ & 0\% & $-11.1\%\pm2.4$ & 1\% \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Comparison with Alcaraz et al.\ on their own cost.} Alcaraz et al.\ score a route by pallets delivered
+late plus rest reductions plus driving extensions. We added that cost to our simulator and evaluated their six test
+routes under EU rules (200 runs per route). Their MCTS rollout averages 1.11 and their per-route DQN 4.40 (their
+Table~8); our one-step rollout over a driver that never reduces a rest or extends driving averages 0.75 [95\% CI
+0.62, 0.88], without a per-route model or a tree search. The simulators differ (we add fatigue, crash risk and crash
+delays, and leave out split breaks, split rests and incidents), and our version of the routes is easier (our base
+driver scores 4.09 against their 6.73), so this comparison is only indicative. What carries over is the relative gain
+of lookahead over each paper's own base policy (82\% for ours, 84\% for theirs).
+
+\FloatBarrier
+\subsection{Extension: choosing the order of the stops}
+\label{sec:phaseb}
+
+If the planner also chooses the visiting order, the problem generalises the travelling salesman problem with time
+windows and is NP-hard. A go/no-go study enumerated every order (720 for $n=6$, 5,040 for $n=7$) on 20 random
+instances each under all three rule sets. The order matters a great deal: the best simple heuristic (sort by window
+opening) is 22--50\% above the best order. Crash risk, however, rarely changes the best order (the same order in
+60--100\% of instances, at most 6\% cost difference): risk is decided by \emph{how} a route is driven, not by which
+order the stops are visited in.
+
+We then benchmarked compact re-implementations of POMO with PIP masking~\cite{kwon2020pomo,bi2024pip},
+CaR~\cite{bi2025car} and NeuOpt~\cite{ma2023neuopt} against the optimum and PyVRP~\cite{wouda2024pyvrp} on 30
+held-out instances per size under US rules (Table~\ref{tab:phaseb}). All methods search on a fast deterministic
+surrogate of the simulator (Spearman correlation 0.999 with the stochastic cost), and every reported route is
+re-scored in the full simulator. Among purely learned methods the published ranking holds (CaR $>$ POMO+PIP $>$
+POMO), and all beat PyVRP, although PyVRP sees only per-leg HOS times and treats windows as hard, so this is not a
+fair test of it. The best method overall is learned starting routes followed by local search (0.1--1.6\% from the
+reference). Four random starts reach almost the same quality; what the learned starts add is speed (about half the
+search time).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Routing benchmark: mean gap to the optimum ($n=7$) or to the best route found ($n=10, 15$), and seconds per
+instance at $n=15$.}
+\label{tab:phaseb}
+\begin{tabular}{lrrrr}
+\toprule
+Method & $n=7$ & $n=10$ & $n=15$ & s ($n=15$) \\
+\midrule
+POMO+PIP top-4 routes + local search & \textbf{0.1\%} & \textbf{0.3\%} & \textbf{1.6\%} & 6.4 \\
+4 random starts + local search (control) & \textbf{0.1\%} & 0.4\% & 2.1\% & 14.7 \\
+Window order + local search & 0.3\% & 0.8\% & 5.4\% & 2.1 \\
+CaR & 2.8\% & 9.7\% & 21.9\% & 1.7 \\
+POMO+PIP & 5.9\% & 12.2\% & 24.1\% & 1.6 \\
+NeuOpt-lite & 5.5\% & 22.0\% & 81.6\% & 0.6 \\
+POMO without PIP (ablation) & 10.6\% & 20.9\% & 23.5\% & 1.0 \\
+PyVRP (1 s) & 11.8\% & 29.4\% & 49.9\% & 1.0 \\
+Window order & 42.8\% & 58.8\% & 115.8\% & 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\FloatBarrier
+\subsection{Merits}
+\begin{itemize}
+  \item \textbf{A clear baseline and a near-optimal reference.} Every learned or lookahead method is compared, on the
+        same noise seeds, with the rule-following driver and, where tractable, with the DP reference, so we can say
+        how much of the remaining gap each method closes, not only that it beats a heuristic.
+  \item \textbf{The answer to the motivating question is specific.} The rule-following drivers are 11--15\% above the
+        no-rules reference, mostly in crash risk, and under US rules a single extra rule recovers about two thirds
+        of what rollout over the driver gains.
+  \item \textbf{Conclusions are separated by how robust they are.} The hazard-model family shows which findings hold
+        under any risk model (rollout helps; the rules are above the optimum) and which require fatigue-driven risk
+        (the size of the gap, the break rule, the US/EU ranking).
+  \item \textbf{Course ideas worked as predicted.} Rollout improved every base policy, a better base policy gave a better
+        rollout, and offline training plus online lookahead beat either alone, as rollout theory and Bertsekas's
+        AlphaZero argument predict~\cite{bertsekas1997rollout,bertsekas2022}. Action masking made legality free and
+        made the regulation comparison a controlled experiment~\cite{huang2022masking}.
+  \item \textbf{Improvements were validated, not assumed.} Fine-tuning and imitation were both judged on validation
+        trips before touching the test trips; the one that failed is reported (Section~\ref{sec:improve}).
+  \item \textbf{Real instances.} The 60 US routes are built from public freight, road and parking data and are
+        released with the code.
+\end{itemize}
+
+\FloatBarrier
+\subsection{Deficiencies and limitations}
+\begin{itemize}
+  \item \textbf{The risk model is not calibrated.} Crash multipliers and road lighting are set by hand from published
+        magnitudes, not fitted to crash data. Our results describe the model, not real drivers, and the ``break every
+        2 hours'' rule is a hypothesis to test, not a recommendation to regulators.
+  \item \textbf{Breaks recover fatigue as fast as rest.} The same recovery rate is used for a 30-minute break and for
+        sleep, which makes frequent breaks look very good. The break-every-2-hours result depends on it.
+  \item \textbf{No optimum under the rules, and only a near-optimal one without them.} DP is tractable only without
+        rules, and even there it is optimal for the discretised model, not for the simulator: a grid twice as fine is
+        $1.6\%\pm0.9$ cheaper on the trips we checked. Under US and EU rules we
+        can only measure against the no-rules DP reference. Those gaps include the cost of the rules themselves, so
+        they overstate how far a policy is from the best legal one.
+  \item \textbf{The frontier mixes legal and illegal schedules.} Rule-following policies are placed against a frontier
+        traced without rules, so ``about 40\% fewer crashes at the same operating cost'' may require schedules that
+        break the rules.
+  \item \textbf{No weekly limits, although the long trips need them.} The Alcaraz trips last 123--200~h with 43--73~h
+        of driving, so the EU limit of 56~h of driving per week and the US limit of 70~h on duty in 8 days would bind.
+        On those routes all policies, the rule-following drivers included, follow rules looser than the law. The EU
+        daily duty window is also fixed at 13~h, where the law allows 15~h after a reduced rest.
+  \item \textbf{Time windows favour the US driver.} Windows of the synthetic trips and the US routes are built around a
+        schedule driven under US rules, so the EU driver is late by design (1.0~h per trip on average against 0.4~h
+        for the US driver). Every US-versus-EU comparison carries this bias.
+  \item \textbf{Rollout randomness and pairing.} In the first E2 run and in the frontier and robustness experiments
+        rollout draws its internal noise from one fixed seed, so those results describe one rollout seed (the 32-trip
+        evaluation of Section~\ref{sec:e2} draws a new one per episode). Its common random numbers are matched by step, not by
+        road segment, so ``rest then drive'' and ``drive now'' see different speed draws, which weakens the pairing
+        the gate relies on.
+  \item \textbf{PPO seeds share data.} Stable-Baselines3 seeds environment $i$ with $\text{seed}+i$, so our three
+        training seeds share 7 of 8 environment streams, and the seed ranges we report understate the variability.
+  \item \textbf{PPO is the weakest component.} Before fine-tuning it gained at most 4\% over the driver it was cloned
+        from and stayed close to that driver's rest pattern. Fine-tuning closed most of the gap to the DP reference,
+        but only on synthetic 3-delivery trips: the fine-tuned models have not been evaluated on real routes, PPO needs
+        a warm start to learn at all, and it remains unreliable under EU rules on long trips (one seed still times
+        out on 22\% of Alcaraz trips).
+  \item \textbf{Simplified rules and objective.} No sleeper-berth or split rests, and a risk-neutral expected-cost
+        objective, which is weakest exactly where outcomes are rare and severe.
+  \item \textbf{Small instances where the optimum is known.} E2 uses 32 trips with 3 deliveries so that DP stays
+        tractable, and the frontier, rest-pattern and robustness analyses use only the first 8. The real-route results
+        are larger but have no optimum to compare with.
+  \item \textbf{Compact re-implementations.} The neural routing methods follow the published designs in structure, not
+        in scale, and their absolute numbers should not be compared with the original papers.
+\end{itemize}
+
+\FloatBarrier
+\subsection{Changes from the proposal and the literature survey}
+\label{sec:deviations}
+\begin{itemize}
+  \item \textbf{Frontier by DP, not by constrained RL.} The survey planned to trace the risk frontier with
+        CPO~\cite{achiam2017cpo}. Because no-rules DP turned out to be fast (about 11~s per instance), sweeping the
+        crash cost in DP gives a near-optimal frontier directly, without training one constrained policy per point.
+  \item \textbf{No distributional or risk-averse objective.} The planned IQN~\cite{dabney2018iqn} and CVaR experiments
+        were not done; all results use the expected cost. Charging the crash cost in expectation (Section~\ref{sec:formulation})
+        also made the training signal much less noisy than the survey anticipated.
+  \item \textbf{PPO instead of DQN, with a warm start.} The survey did not fix the deep RL algorithm. We chose masked PPO,
+        and added behaviour cloning after PPO from scratch failed to finish any trip.
+  \item \textbf{Real routes instead of a small hand-built network.} The proposal planned a 10--20 node network; we used
+        synthetic trips for the exact experiments and real Spanish and US routes for transfer.
+  \item \textbf{Added:} the gated rollout, the transfer study, the rule search, PPO fine-tuning with look-ahead
+        features, an attempt to distil rollout into the network (which failed), and the stop-ordering extension.
+        \textbf{Not done:} the stretch goals of a human in the loop, fuel stops, and multi-step lookahead.
+\end{itemize}
+
+% =====================================================================================================
+\section{Code and external sources}
+\label{sec:code}
+
+The simulator, HOS rules, DP, rollout, Gymnasium environment, evaluation code, experiment scripts and the
+compact re-implementations of POMO+PIP, CaR and NeuOpt were written for this project (repository linked at the top). We used the
+following external code and data, all under their own licences:
+\begin{itemize}
+  \item \textbf{Alcaraz et al.'s code} (\url{https://github.com/jjalcaraz-upct/mbrl-route}, MIT licence): the 19
+        route files, and the decision structure and noise model, which we re-implemented. Their Table~8 numbers are
+        quoted from the paper.
+  \item \textbf{Libraries:} Stable-Baselines3 and sb3-contrib (MaskablePPO)~\cite{raffin2021sb3},
+        PyTorch~\cite{paszke2019pytorch}, Gymnasium~\cite{towers2024gymnasium}, PyVRP~\cite{wouda2024pyvrp} as a
+        baseline solver, and NumPy, SciPy, pandas and Matplotlib.
+  \item \textbf{Data:} FAF5 freight flows (ORNL/FHWA), road geometry from OpenStreetMap through the public OSRM
+        service, and the NTAD Truck Stop Parking layer (US DOT).
+\end{itemize}
+\paragraph{Use of AI tools.} We used Claude Code (Anthropic), an AI coding assistant, to help write, test and
+debug the code, including the simulator, the solvers, the experiment scripts and the figures, and to help edit the
+text of this report. The research questions, modelling choices and experiments are ours. Every number in this report
+comes from running the code in the repository, and we take responsibility for all of its content.
+
+Every table and figure in this report can be regenerated from the repository on a laptop CPU.
+
+% =====================================================================================================
+\section{Conclusion}
+
+We modelled long-haul driving as an MDP in which fatigue is part of the state and crash risk depends on fatigue,
+night and lighting, and used it to ask how far hours-of-service rules are from the best achievable driving. Under
+our model, drivers who follow the US or EU rules to the letter are 11--15\% above the no-rules reference, mostly
+through crash risk; rollout over a fine-tuned PPO policy comes within 0.5\% of the reference without rules and
+closes half or more of the regulation gap with them; and under US rules a single additional sentence of law, a
+30-minute break every two hours of driving, captures about two thirds of what rollout over the driver gains, a
+habit the fine-tuned network also found on its own. The robustness check shows that the last
+two findings rest on crash risk being fatigue-driven, which is exactly where the empirical evidence disagrees. The
+next steps are to calibrate the hazard model on crash data, give breaks a weaker recovery than sleep, and test a
+risk-averse objective.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}

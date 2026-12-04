@@ -76,7 +76,7 @@ def main():
     p.add_argument("--mask-dead-rest", action="store_true", help="EU: hide 9-10 h rests that can no longer qualify as daily rest")
     p.add_argument("--seeds", default="0", help="PPO training seeds to evaluate, e.g. 0,1,2")
     a = p.parse_args()
-    seeds = [int(k) for k in a.seeds.split(",")]
+    seeds = [int(k) for k in a.seeds.split(",") if k.strip()]     # --seeds "" evaluates no PPO model
     routes = load_us_routes(split=None if a.split == "all" else a.split) if a.source == "us" else [dict(id=i) for i in range(19)]
     jobs = [(rules, a.source, r, a.runs, a.rollout_runs, a.n_sims, a.rollout, a.rollout_ppo, a.ppo_tag, seeds, a.mask_dead_rest)
             for rules in a.rules.split(",") for r in routes]

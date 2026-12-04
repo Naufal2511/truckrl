@@ -211,3 +211,42 @@ def test_paper_objective_counts_late_pallets_reductions_and_extensions():
     assert s2.cost == s2.late_pallets + used
     usd = Simulator(inst, EnvConfig(rules="eu"))
     assert run_episode(usd, RegulationDriver(), np.random.default_rng(0))[0].cost > 100   # default stays in USD
+
+
+def test_dp_step_cost_is_an_increment_when_a_window_has_closed():
+    """A DP grid point starts with zeroed accounting; its step cost must still be the increment, so
+    lateness of an unserved late stop is not charged again at every decision."""
+    from truckrl.sim import BREAK
+    sim = Simulator(make_instance(np.random.default_rng(10_000), n_deliveries=3), EnvConfig(rules="none"))
+    s = sim.reset()
+    s.t = sim.inst.stops[1].tw_close + 1.0           # already late for stop 1, not served yet
+    sim.refresh_cost(s)
+    solver = DPSolver(sim, Grid(dt=0.5, dF=0.04))
+    for _ in range(4):
+        nxt, c_true = sim.step(s, BREAK, Noise())
+        _, rep = solver.snap(s)
+        _, c_dp = sim.step(rep, BREAK, Noise())
+        # same activity; the grid point only differs by snapping (t within 0.25 h -> lateness within $25)
+        assert abs(c_dp - c_true) < 30.0
+        s = nxt
+
+
+@pytest.mark.parametrize("use_extension", [True, False])
+def test_eu_driver_takes_no_break_when_the_daily_limit_also_binds(use_extension):
+    """At the daily driving limit the daily rest is due; a 45-min break first would be wasted time."""
+    from truckrl.sim import BREAK
+    driver = RegulationDriver(use_extension=use_extension)
+    for rid in range(19):
+        try:
+            inst = load_alcaraz_route(rid)
+        except FileNotFoundError:
+            pytest.skip("Alcaraz routes not downloaded")
+        sim = Simulator(inst, EnvConfig(rules="eu"))
+        s, rng = sim.reset(), np.random.default_rng(rid)
+        while s.phase != DONE:
+            a = driver(sim, s)
+            if a == BREAK:
+                r = sim.rules
+                ext = use_extension and (s.ext_today or s.ext_left > 0)
+                assert s.drive_since_rest < (r.extended_drive if ext else r.max_drive) - 0.05
+            s, _ = sim.step(s, a, sample_noise(rng))

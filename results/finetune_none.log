@@ -1,0 +1,35 @@
+start ppo_none_combined_s0.zip: validation cost 3273.3
+rules=none  lr=3e-05  steps=100000  val_cost=3235  vs_start=-1.163  ci=0.6921
+rules=none  lr=3e-05  steps=200000  val_cost=3163  vs_start=-3.379  ci=1.164
+rules=none  lr=3e-05  steps=300000  val_cost=3144  vs_start=-3.943  ci=1.081
+rules=none  lr=3e-05  steps=400000  val_cost=3124  vs_start=-4.562  ci=1.13
+rules=none  lr=3e-05  steps=500000  val_cost=3118  vs_start=-4.734  ci=1.233
+rules=none  lr=3e-05  steps=600000  val_cost=3118  vs_start=-4.752  ci=1.261
+rules=none  lr=3e-05  steps=700000  val_cost=3117  vs_start=-4.764  ci=1.272
+rules=none  lr=3e-05  steps=800000  val_cost=3116  vs_start=-4.791  ci=1.294
+rules=none  lr=3e-05  steps=900000  val_cost=3110  vs_start=-4.986  ci=1.345
+rules=none  lr=3e-05  steps=1000000  val_cost=3111  vs_start=-4.971  ci=1.33
+rules=none  lr=3e-05  steps=1007616  val_cost=3111  vs_start=-4.967  ci=1.33
+rules=none  lr=0.0001  steps=100000  val_cost=3234  vs_start=-1.195  ci=0.6898
+rules=none  lr=0.0001  steps=200000  val_cost=3129  vs_start=-4.398  ci=1.135
+rules=none  lr=0.0001  steps=300000  val_cost=3108  vs_start=-5.052  ci=1.16
+rules=none  lr=0.0001  steps=400000  val_cost=3087  vs_start=-5.695  ci=1.361
+rules=none  lr=0.0001  steps=500000  val_cost=3082  vs_start=-5.852  ci=1.497
+rules=none  lr=0.0001  steps=600000  val_cost=3083  vs_start=-5.799  ci=1.426
+rules=none  lr=0.0001  steps=700000  val_cost=3076  vs_start=-6.021  ci=1.651
+rules=none  lr=0.0001  steps=800000  val_cost=3074  vs_start=-6.086  ci=1.609
+rules=none  lr=0.0001  steps=900000  val_cost=3073  vs_start=-6.106  ci=1.591
+rules=none  lr=0.0001  steps=1000000  val_cost=3072  vs_start=-6.162  ci=1.59
+rules=none  lr=0.0001  steps=1007616  val_cost=3072  vs_start=-6.143  ci=1.589
+rules=none  lr=0.0003  steps=100000  val_cost=3202  vs_start=-2.173  ci=0.7806
+rules=none  lr=0.0003  steps=200000  val_cost=3126  vs_start=-4.495  ci=1.237
+rules=none  lr=0.0003  steps=300000  val_cost=3090  vs_start=-5.608  ci=1.354
+rules=none  lr=0.0003  steps=400000  val_cost=3078  vs_start=-5.979  ci=1.413
+rules=none  lr=0.0003  steps=500000  val_cost=3075  vs_start=-6.056  ci=1.445
+rules=none  lr=0.0003  steps=600000  val_cost=3071  vs_start=-6.18  ci=1.444
+rules=none  lr=0.0003  steps=700000  val_cost=3072  vs_start=-6.14  ci=1.614
+rules=none  lr=0.0003  steps=800000  val_cost=3070  vs_start=-6.214  ci=1.605
+rules=none  lr=0.0003  steps=900000  val_cost=3070  vs_start=-6.215  ci=1.602
+rules=none  lr=0.0003  steps=1000000  val_cost=3071  vs_start=-6.19  ci=1.614
+rules=none  lr=0.0003  steps=1007616  val_cost=3071  vs_start=-6.19  ci=1.613
+kept lr=0.0003 after 900000 steps: -6.21% ± 1.60 vs the start on validation -> results/models/ft_none_combined.zip

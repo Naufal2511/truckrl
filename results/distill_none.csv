@@ -1,0 +1,2 @@
+rules,iter,labels_new,labels_total,loss,n_labels,heldout_regret_start,heldout_regret,label_acc_start,label_acc,best_epoch,majority_acc,median_margin,share_margin_gt_10,val_cost_prev,val_cost_cand,val_vs_prev,val_ci,accepted,minutes_labelling
+none,1,21026,21026,wce,21026,84.03092193603516,46.12492370605469,0.35156992077827454,0.5499524474143982,17,0.22169362008571625,19.43929100036621,0.6878626346588135,3273.28932293574,3572.95952221232,9.155017161996906,6.121852187943601,False,3.9627673506736754

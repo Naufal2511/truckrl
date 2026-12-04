@@ -40,8 +40,15 @@ class RegulationDriver:
                         and s.drive_since_rest >= r.max_drive - 1e-6)
         if sim.can_drive(s) and not at_extension:
             return fastest_road(sim, s) if s.phase == READY else DRIVE0
+        # daily driving limit that actually applies now: the extended one only if an extension is
+        # in use today or still available and this driver uses extensions
+        lim = r.max_drive
+        if (r.extended_drive is not None and self.use_extension and (s.ext_today or s.ext_left > 0)):
+            lim = r.extended_drive
+        # break only if the break clock is the sole reason we cannot drive; if the daily limit or the
+        # duty window is also exhausted, a break is wasted time and the daily rest is due
         only_break = (r.break_after is not None and s.drive_since_break >= r.break_after - 1e-6
-                      and (r.max_drive is None or s.drive_since_rest < (r.extended_drive or r.max_drive) - 0.05)
+                      and (lim is None or s.drive_since_rest < lim - 0.05)
                       and (r.window is None or s.window_since_rest < r.window - 0.05))
         if only_break:
             return BREAK

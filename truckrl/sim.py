@@ -384,11 +384,17 @@ class Simulator:
                 self._qualify_rest(s)
         if s.phase != DONE and s.t - self.inst.departure > self.horizon:
             self._truncate(s)
+        self.refresh_cost(s)
+        return s, s.cost - before
+
+    def refresh_cost(self, s: State) -> None:
+        """Recompute the running total `s.cost` from the accounting fields (in place). Any state built
+        outside step() (e.g. a DP grid point) must go through this, or step() returns a level, not a
+        per-step increment."""
         s.cost_late_pending = self._pending_late(s)
         s.cost = s.cost_time + s.cost_km + s.cost_late + s.cost_late_pending + s.cost_acc + s.cost_fatigue
         if self.cfg.objective == "paper":
             s.cost = self.paper_cost(s)
-        return s, s.cost - before
 
     def paper_cost(self, s: State) -> float:
         """Route cost of Alcaraz et al. (2022): late pallets + rest reductions + driving extensions."""

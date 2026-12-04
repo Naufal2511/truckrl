@@ -28,6 +28,7 @@ from rule_search import SimpleRule  # noqa: E402
 from run_experiments import dp_eval, test_sims  # noqa: E402
 from truckrl.dp import Grid  # noqa: E402
 from truckrl.evaluate import evaluate  # noqa: E402
+from truckrl.stats import paired_str as paired  # noqa: E402
 from truckrl.policies import FixedRestDriver, RegulationDriver  # noqa: E402
 from truckrl.rollout import RolloutPolicy  # noqa: E402
 
@@ -59,12 +60,6 @@ def job(args):
     return df
 
 
-def paired(a: pd.Series, b: pd.Series) -> str:
-    j = pd.concat([a, b], axis=1, keys=["a", "b"]).dropna()
-    if len(j) < 2:
-        return ""
-    x = (j.a - j.b) / j.b.mean() * 100
-    return f"{x.mean():+.1f}% ± {1.96 * x.std(ddof=1) / np.sqrt(len(x)):.1f}"
 
 
 def main():

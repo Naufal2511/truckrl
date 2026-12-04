@@ -111,11 +111,15 @@ def main():
     else:
         with ProcessPoolExecutor(a.workers) as ex:
             df = pd.concat(ex.map(job, [(ca, i, runs) for ca in cas for i in range(n_inst)]))
+        df.to_csv(R / "frontier_runs.csv", index=False)
         fr = points(df.drop(columns=["rules"]).assign(rules="none"))
         fr.to_csv(R / "frontier.csv", index=False)
     print(fr.round(2).to_string(index=False))
 
     e2 = pd.read_csv(R / "e2_solvers.csv")
+    # compare every policy on the same (instance, run) pairs: rollout policies ran fewer runs
+    n_common = int(e2.groupby(["rules", "policy"]).run.nunique().min())
+    e2 = e2[e2.run < n_common]
     pts = points(e2)
     pts.to_csv(R / "frontier_points.csv", index=False)
     figure(fr, pts, R / "frontier.png")

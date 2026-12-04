@@ -51,6 +51,10 @@ class DPSolver:
                   drive_since_break=_snap(s.drive_since_break, g.dclock),
                   nondrive_streak=min(_snap(s.nondrive_streak, g.dclock), 1.0),
                   ext_left=s.ext_left, red_left=s.red_left, ext_today=s.ext_today)
+        # The grid point starts with zeroed accounting. Without this, step() would return the whole
+        # pending lateness of every unserved late stop (a level) at every step instead of its increment,
+        # charging lateness again at each decision once a window has closed.
+        self.sim.refresh_cost(r)
         if self.sim.rules.name == "none":       # clocks do not affect dynamics without rules
             key = (r.stop, r.phase, r.road, r.seg, r.seg_km_left, r.t, r.F)
         else:

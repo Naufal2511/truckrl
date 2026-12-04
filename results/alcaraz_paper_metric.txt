@@ -1,0 +1,18 @@
+Policies optimise: usd. Paper metric (late pallets + reductions + extensions), mean per route:
+route                                  1      2      3      4      5      6   mean
+family                                                                            
+EU driver                          18.64   5.13   5.46  23.57   7.70  11.74  12.04
+PPO maskrest                       22.88   5.36   9.16  24.59   6.17  16.07  14.04
+PPO mixed                           9.38   5.03   4.70  15.14   6.08   8.18   8.09
+rollout (EU driver)                20.93  15.14  15.41  15.86  16.21  10.70  15.71
+[paper] base policy                18.90   6.56   0.18   7.23   0.27   7.26   6.73
+[paper] DQN                         8.95   6.11   0.07   3.82   0.37   7.06   4.40
+[paper] rollout (MCTS, S=10, l=2)   2.38   1.35   0.01   0.85   0.02   2.04   1.11
+
+Components (ours, mean over routes):
+                     late_pallets  late_stops  reductions  extensions  cost_usd  truncated
+family                                                                                    
+EU driver                    7.04        1.02        3.00        2.00  13340.35       0.00
+PPO maskrest                 9.06        1.43        2.99        2.00  13936.72       0.12
+PPO mixed                    3.34        0.48        3.00        1.75  15675.24       0.58
+rollout (EU driver)         10.76        1.46        3.00        1.95  11818.25       0.00

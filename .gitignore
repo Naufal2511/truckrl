@@ -9,3 +9,17 @@ results/phaseb_gonogo_*.csv
 .DS_Store
 *.pdf
 truck/
+# local tool config and internal notes
+.claude/
+docs/research_plan.md
+# LaTeX build files
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.log
+report/*.out
+# smoke tests and empty logs
+results/*_quick.csv
+results/alcaraz_paper_*.log

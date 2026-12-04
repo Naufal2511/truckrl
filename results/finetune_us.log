@@ -1,0 +1,35 @@
+start ppo_us_combined_s0.zip: validation cost 3389.5
+rules=us  lr=3e-05  steps=100000  val_cost=3383  vs_start=-0.2036  ci=0.4194
+rules=us  lr=3e-05  steps=200000  val_cost=3382  vs_start=-0.2329  ci=0.4804
+rules=us  lr=3e-05  steps=300000  val_cost=3332  vs_start=-1.703  ci=0.7159
+rules=us  lr=3e-05  steps=400000  val_cost=3298  vs_start=-2.705  ci=1.15
+rules=us  lr=3e-05  steps=500000  val_cost=3291  vs_start=-2.905  ci=1.497
+rules=us  lr=3e-05  steps=600000  val_cost=3296  vs_start=-2.756  ci=1.188
+rules=us  lr=3e-05  steps=700000  val_cost=3284  vs_start=-3.099  ci=1.133
+rules=us  lr=3e-05  steps=800000  val_cost=3279  vs_start=-3.26  ci=1.087
+rules=us  lr=3e-05  steps=900000  val_cost=3284  vs_start=-3.107  ci=1.104
+rules=us  lr=3e-05  steps=1000000  val_cost=3285  vs_start=-3.088  ci=1.144
+rules=us  lr=3e-05  steps=1007616  val_cost=3285  vs_start=-3.071  ci=1.152
+rules=us  lr=0.0001  steps=100000  val_cost=3380  vs_start=-0.2808  ci=0.5918
+rules=us  lr=0.0001  steps=200000  val_cost=3367  vs_start=-0.6632  ci=0.6071
+rules=us  lr=0.0001  steps=300000  val_cost=3315  vs_start=-2.206  ci=1.026
+rules=us  lr=0.0001  steps=400000  val_cost=3289  vs_start=-2.976  ci=1.053
+rules=us  lr=0.0001  steps=500000  val_cost=3266  vs_start=-3.635  ci=1.159
+rules=us  lr=0.0001  steps=600000  val_cost=3259  vs_start=-3.844  ci=1.042
+rules=us  lr=0.0001  steps=700000  val_cost=3250  vs_start=-4.126  ci=1.253
+rules=us  lr=0.0001  steps=800000  val_cost=3246  vs_start=-4.226  ci=1.496
+rules=us  lr=0.0001  steps=900000  val_cost=3244  vs_start=-4.297  ci=0.8461
+rules=us  lr=0.0001  steps=1000000  val_cost=3232  vs_start=-4.632  ci=0.8465
+rules=us  lr=0.0001  steps=1007616  val_cost=3233  vs_start=-4.615  ci=0.8387
+rules=us  lr=0.0003  steps=100000  val_cost=3380  vs_start=-0.2922  ci=0.5741
+rules=us  lr=0.0003  steps=200000  val_cost=3384  vs_start=-0.1502  ci=0.2843
+rules=us  lr=0.0003  steps=300000  val_cost=3379  vs_start=-0.3203  ci=0.5038
+rules=us  lr=0.0003  steps=400000  val_cost=3337  vs_start=-1.558  ci=0.7314
+rules=us  lr=0.0003  steps=500000  val_cost=3315  vs_start=-2.188  ci=0.8679
+rules=us  lr=0.0003  steps=600000  val_cost=3272  vs_start=-3.473  ci=1.105
+rules=us  lr=0.0003  steps=700000  val_cost=3260  vs_start=-3.819  ci=1.405
+rules=us  lr=0.0003  steps=800000  val_cost=3245  vs_start=-4.254  ci=1.53
+rules=us  lr=0.0003  steps=900000  val_cost=3233  vs_start=-4.609  ci=1.532
+rules=us  lr=0.0003  steps=1000000  val_cost=3231  vs_start=-4.681  ci=1.642
+rules=us  lr=0.0003  steps=1007616  val_cost=3231  vs_start=-4.674  ci=1.656
+kept lr=0.0003 after 1000000 steps: -4.68% ± 1.64 vs the start on validation -> results/models/ft_us_combined.zip

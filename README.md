@@ -26,7 +26,7 @@ stochastic simulator with:
 - fatigue that accumulates and recovers;
 - a crash hazard that depends on fatigue, night, lighting and traffic, as a family of five models so conclusions
   can be checked for sensitivity;
-- exact US and EU hours-of-service rules, enforced as action masks;
+- the daily US and EU hours-of-service rules (§3), enforced as action masks;
 - a choice of roads at every leg.
 
 We evaluate on the 19 Alcaraz routes and on 60 new US freight routes built from FAF5 lanes, OSRM roads and
@@ -34,18 +34,25 @@ federal truck-parking data.
 
 **How we did.**
 1. **Lookahead still works under the added constraints.** Gated rollout over a rule-following driver cuts cost by
-   2–13% on every real route set. Most of the gain is lower crash risk: about 40% fewer expected crashes on the
-   Alcaraz routes under EU rules, and 70% less lateness.
-2. **One learned policy transfers across routes once it is trained on the right mix.** Alcaraz et al. trained one
+   2–13% on every real route set. Most of the gain is lower crash risk: 37% fewer expected crashes on the
+   Alcaraz routes under EU rules, and three quarters less lateness.
+2. **Learning gets close to the optimum on synthetic trips.** Fine-tuning PPO with look-ahead features brings it
+   within 2.2% of the no-rules DP reference (8.2% before), and rollout over it within 0.5%. Under US rules the
+   fine-tuned network learns on its own to take a break every 2 hours. Imitating rollout's choices, by contrast,
+   made the network 6–22% worse.
+3. **One learned policy transfers across routes once it is trained on the right mix.** Alcaraz et al. trained one
    DQN per route (8–70 h each). Our single PPO model per rule set, trained in about 10 CPU-minutes on a mix of
    real and multi-length synthetic trips, matches or beats the rule-following driver in 5 of 6 held-out settings.
-   Trained on short synthetic trips only, it was 13–68% worse.
-3. **Choosing the stop order matters a great deal:** the best simple heuristic is 22–50% above the optimum. The
+   Trained on short synthetic trips only, it was 13–68% worse in five of them.
+4. **Choosing the stop order matters a great deal:** the best simple heuristic is 22–50% above the optimum. The
    crash-risk model rarely changes which order is best; risk is decided by *how* a route is driven.
-4. **Learned routing works best combined with search.** We implement compact versions of the three strongest
+5. **Learned routing works best combined with search.** We implement compact versions of the three strongest
    published neural routing methods (POMO+PIP, CaR, NeuOpt). The published ranking holds (CaR is best), and all
    three beat PyVRP on this problem. Learned routes used as starting points for a simulator-scored local search
    come within 0.1–1.6% of the best known route, in about half the time of random restarts.
+6. **On Alcaraz et al.'s own route cost we reach their level.** Scored as late pallets + rest reductions + driving
+   extensions on their six routes, one-step rollout over a driver that spends no reductions or extensions averages
+   0.75, against 1.11 for their MCTS rollout. The simulators differ, so this is indicative (§6.7, Table 8).
 
 ---
 
@@ -70,21 +77,61 @@ federal truck-parking data.
 | Question | Answer | Evidence |
 |---|---|---|
 | Does lookahead still help once fatigue, crash risk and HOS rules are added? | **Yes**: −2 to −13% cost on all real routes, mostly through lower crash risk | §6.3, Table 3 |
-| Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution**: from +13…+68% to −8…0% | §6.3, Table 4 |
-| How close is learning to the optimum on small trips? | Rollout over PPO is 3.6% from the DP optimum (PPO alone: 9.0%) | §6.2, Table 2 |
-| How far are the US and EU rule-following drivers from the best possible driving? | **About 14–15% above the no-rules optimum.** Under the same rules, our rollout recovers about half (US) or a third (EU) of that gap | §6.2, Table 2b |
+| Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution**: from up to +68% to −9…0% in 5 of 6 settings | §6.3, Table 4 |
+| How close is learning to the optimum on small trips? | **Close**: rollout over the fine-tuned PPO is 0.5% from the no-rules DP reference (fine-tuned PPO alone: 2.2%; before fine-tuning: 8.2%) | §6.2, Table 2 |
+| Can the lookahead be moved into the network? | **Partly**: fine-tuning PPO with look-ahead features gains 2–6%; imitating rollout's choices made it 6–22% worse | §6.2a, Table 2b |
+| How far are the US and EU rule-following drivers from the best possible driving? | **11–15% above the no-rules optimum** (US 11.1%, EU 15.0%; not significantly different). Under the same rules, rollout over the fine-tuned PPO recovers about 60% (US) or half (EU) of that gap | §6.2, Table 2 |
 | How far are the drivers from the best cost/risk trade-off? | **Mainly in risk**: at the same operating cost, about 40% fewer crashes are possible. Our rollout cuts the excess risk from 64–78% to 24–33% | §6.2c, Fig. 2c |
-| Do the conclusions hold for every crash-risk model? | Rollout beats the drivers under all five; the size of the gap, the US/EU ranking and the "break every 2 h" rule depend on risk being fatigue-driven | §6.2d, Table 2f |
-| What does our policy do differently, in words? | **Stops sooner and more often**: rests after ~5 h of driving instead of ~9.5 h, plus short naps and extra breaks. Under US rules, "a 30-min break every 2 h of driving" alone gets −4.8% (80% of rollout's gain) | §6.2b, Tables 2c–2d |
+| Do the conclusions hold for every crash-risk model? | Rollout is never worse than the drivers, but clearly better only when risk is fatigue-driven; the size of the gap and the "break every 2 h" rule depend on that too | §6.2d, Table 2f |
+| What does our policy do differently, in words? | **Stops sooner and more often**: rests after ~5 h of driving instead of ~9.5 h, plus short naps and extra breaks. Under US rules, "a 30-min break every 2 h of driving" alone gets −2.7%, two thirds of rollout's gain over the same driver; the fine-tuned PPO learned the same habit | §6.2b, Tables 2c–2d |
 | Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.5, Table 6 |
 | Does crash risk change the best order? | **Rarely**: same order in 60–100% of instances, ≤ 6% cost difference | §6.5, Table 6 |
 | Which learned routing method works best? | **Learned starts + local search** (0.1–1.6% from the reference); the gain over one-start search is mostly from multiple starts, and learned starts halve the search time | §6.6, Table 7, Fig. 3 |
+| How do we compare with Alcaraz et al. on their own route cost? | **At their level**: one-step rollout 0.75 vs. their MCTS rollout 1.11 (simulators differ, so indicative) | §6.7, Table 8 |
 
 <p align="center">
   <img src="results/e2_delay_vs_risk.png" width="70%" alt="Delay versus crash risk of each policy"><br>
-  <em>Figure 1. Delay vs. expected crash risk per policy (E2, synthetic trips). The learned and lookahead
-  policies move down: much lower risk for almost no extra delay.</em>
+  <em>Figure 1. Trip duration vs. expected crash risk per policy (E2, 32 synthetic trips). The learned and
+  lookahead policies move down: much lower risk for at most about an hour more on the road.</em>
 </p>
+
+### Run the demo
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install numpy scipy pandas gymnasium   # the demo needs only these
+.venv/bin/python demo.py                                                     # opens http://127.0.0.1:8765
+```
+
+`demo.py` starts a small local app in the browser. Three drivers do the same trip with the same random travel
+and unloading times: the rule-following driver, our PPO policy and our rollout planner. On a US freight route
+they drive on an OpenStreetMap map along the real roads, with the rest areas where they can stop. A timeline
+shows what each one is doing, with its fatigue, crash risk and cost so far, plus charts and an hour-by-hour
+activity log.
+
+At the top you can pick:
+
+- the route: 60 US freight routes, 12 of them held out from training, or 32 held-out synthetic trips;
+- the hours-of-service rules: US, EU or none;
+- the crash-risk model: the five models of §6.2d;
+- the cost of a crash;
+- the travel-time luck (seed);
+- how many times to repeat the trip.
+
+Then press **Run**. After the replay, the page shows:
+
+- the cost, crash risk, lateness and rests of each driver;
+- the averages over the repeats, with 95% confidence intervals;
+- the report's numbers for the same policies: the 12 held-out US routes, or the 32 held-out synthetic trips.
+
+A run takes about 2–20 s. The policies are the trained networks in `models/` (numpy only, no PyTorch needed).
+The map tiles need an internet connection; everything else runs offline. Other ways to start it:
+
+```bash
+.venv/bin/python demo.py --route us:14 --rules eu --hazard night   # start from another scenario
+.venv/bin/python demo.py --route trip:3 --rules none               # a synthetic trip (no map)
+.venv/bin/python demo.py --out demo.html                           # one scenario as a self-contained page, no server
+.venv/bin/python demo.py --help                                    # all options
+```
 
 ### Interactive trip replay
 
@@ -114,11 +161,11 @@ EU rules, road choice, and the choice of stop order), and ask what learning buys
 
 **Contributions.**
 
-1. **A fatigue- and lighting-aware crash-risk model inside an exact HOS simulator.** Fatigue dynamics plus a
+1. **A fatigue- and lighting-aware crash-risk model inside an HOS simulator.** Fatigue dynamics plus a
    *family* of five crash-hazard models, so every conclusion can be checked for sensitivity to the risk
    assumptions. US and EU rules are enforced as action masks, not penalties (§3).
-2. **A solver ladder on the same simulator:** exact DP on a discretised model, gated rollout with common random
-   numbers, and behaviour-cloned PPO. This shows how far each step is from the optimum (§4, §6.1–6.2).
+2. **A solver ladder on the same simulator:** DP on a discretised model, gated rollout with common random
+   numbers, and behaviour-cloned PPO. This shows how far each step is from a near-optimal reference (§4, §6.1–6.2).
 3. **New real-world instances:** 60 US long-haul routes built from FAF5 freight lanes, OSRM road
    geometry (with a real alternative road per leg) and 1,915 federal truck-parking sites (§5.1).
 4. **A transfer study** showing that PPO's failure on real routes is a training-distribution problem with a
@@ -209,7 +256,9 @@ less variance than sampling rare crashes. Crashes are still sampled for their de
 | **EU** | 9 h (10 h twice) | 13 h | 11 h (9 h up to 3×) | 45 min after 4.5 h |
 | **none** | — | — | 8 h resets clocks | — |
 
-Not modelled: sleeper-berth splits, the EU 15+30 split break, weekly limits.
+Not modelled: sleeper-berth splits, the EU 15+30 split break, weekly limits, and the EU's 15 h duty window after a
+reduced rest (we use 13 h). Weekly limits would bind on the long Alcaraz trips (123–200 h, 43–73 h of driving),
+so there every policy, the rule-following drivers included, follows rules looser than the law.
 
 **Default magnitudes** (rough, and swept rather than trusted). The large-truck crash rate is about 1.7
 police-reported crashes per million miles, roughly $10^{-4}$ per driving hour, so $\lambda_0 = 4\cdot10^{-5}$ and
@@ -232,9 +281,9 @@ is a single-truck, stochastic and risk-priced version of the vehicle routing and
 |---|---|---|
 | Rule-following driver | heuristic | Drives as long as legal, takes the mandatory break, rests the minimum |
 | Fixed-*H* driver | heuristic | Rests every *H* hours (no-rules setting; *H* = 8 is the teacher) |
-| **DP** | exact (discretised) | Backward induction on a 0.5 h × 0.04-fatigue grid, 3-point quadrature; the optimum reference |
+| **DP** | dynamic programming | Backward induction on a 0.5 h × 0.04-fatigue grid, 3-point quadrature, crash delay ignored. Optimal for the discretised model, evaluated in the full simulator: a near-optimal reference whose cost upper-bounds the true optimum |
 | **Gated rollout** | online lookahead | One-step lookahead, 16 simulations per action, common random numbers; deviates from the base policy only when the paired difference is significant ($z=1$) |
-| **PPO** | offline RL | MaskablePPO, warm-started by behaviour cloning of the rule driver with ε-random DAgger-style demonstrations; one model per rule set |
+| **PPO** | offline RL | MaskablePPO, warm-started by behaviour cloning of the rule driver on demonstrations with 15% random executed actions (noise injection as in DART, not DAgger); one model per rule set |
 
 **Why gating.** Late deliveries are rare but large costs. With 16 simulations the argmin over action values is
 noisy, and small noisy deviations add up to missed windows. Plain rollout can therefore do worse than its own
@@ -293,12 +342,13 @@ the planned source.
 ### 5.2 Evaluation protocol
 
 - **Paired comparisons.** Every policy sees the same noise seeds (common random numbers). We report the mean
-  paired cost difference with a 95% CI against the reference policy of the same rule set.
+  paired cost difference with a 95% CI against the reference policy of the same rule set. The CI is a
+  t-interval over instances (trips or routes), not over runs, since runs of one instance are correlated.
 - **Held-out.** The US test routes and all Alcaraz routes are never used in training, and synthetic test seeds
   are disjoint from training seeds.
 - **Seeds.** PPO results on real routes are averaged over 3 training seeds, with the range reported.
-- **Compute.** Everything runs on a laptop CPU (10 cores). The full E1/E2 suite takes about 9 minutes, and
-  one PPO model about 10 minutes.
+- **Compute.** Everything runs on a laptop CPU (10 cores). E1 and the first E2 run take about 9 minutes, the
+  32-trip E2 about 1 hour on 6 cores, and one PPO model about 10 minutes.
 
 ---
 
@@ -307,67 +357,123 @@ the planned source.
 ### 6.1 E1: sanity check of the risk model
 
 With a fixed "rest every *H* hours" rule and no regulation, the best *H* lies in the interior (8–11 h)
-whenever risk depends on fatigue (`combined`, `fatigue`). When risk depends only on night, traffic, or is flat,
-"never rest" is optimal, as it should be. The parameters do not push the agent to an extreme, and the
-accident model changes the answer, so we report results across the model family.
+whenever risk depends on fatigue (`combined`, `fatigue`), and never resting costs 8–16% more. When it does not
+(`night`, `traffic`, `flat`), the best *H* moves to 11–14 h and never resting is within 1% of the best, as it
+should be. The parameters do not push the agent to an extreme, and the accident model changes the answer, so we
+report results across the model family.
 
 <p align="center"><img src="results/e1_fixed_rules.png" width="65%" alt="Cost of fixed rest rules by accident model"><br>
 <em>Figure 2. Cost of fixed rest rules under each crash-hazard model.</em></p>
 
 ### 6.2 E2: solver ladder on synthetic trips
 
-**Table 2.** Mean cost ($) on 8 held-out synthetic instances (3 deliveries); 40 episodes per instance (20 for
-rollout policies), every policy on the same noise seeds. Paired differences with 95% CI.
+**Table 2.** 32 held-out synthetic trips (3 deliveries), 10 runs per trip, every policy on the same noise seeds.
+Cost ($) and expected crashes are means; differences are paired, with 95% CIs over trips. "No-rules DP" is the DP
+reference without rules (discretised, so it approximates the no-rules optimum from above). "Break rule" is the
+rule of §6.2b added to the reference driver.
 
-| Rules | Policy | Cost | vs. reference driver | vs. DP optimum |
-|---|---|---:|---|---|
-| none | DP optimum (discretised) | **2711** | −12.4% ± 1.1 | — |
-| none | **Rollout over PPO** (gated) | 2804 | −9.2% ± 1.5 | +3.6% ± 0.6 |
-| none | Rollout over fixed-8 h | 2895 | −6.3% ± 1.3 | +6.9% ± 1.4 |
-| none | **PPO** (BC warm start) | 2957 | −4.5% ± 1.0 | +9.0% ± 0.4 |
-| none | Fixed 8 h (teacher, reference) | 3096 | — | +14.2% ± 1.3 |
-| none | Never rest | 3579 | +15.6% ± 1.9 | +32.0% ± 2.5 |
-| US | **Rollout over PPO** | **2927** | −5.9% ± 0.9 | |
-| US | Rollout over US driver | 2943 | −5.4% ± 0.8 | |
-| US | **PPO** | 3036 | −2.4% ± 0.2 | |
-| US | US driver (reference) | 3112 | — | |
-| EU | **Rollout over PPO** | **2961** | −3.7% ± 1.5 | |
-| EU | Rollout over EU driver | 2961 | −3.7% ± 1.5 | |
-| EU | **PPO** | 3002 | −2.9% ± 1.0 | |
-| EU | EU driver (reference) | 3093 | — | |
+| Rules | Policy | Cost | Crashes / 1000 | vs. reference driver | vs. no-rules DP |
+|---|---|---:|---:|---|---|
+| none | DP reference (discretised) | **2729** | 2.14 | −11.6% ± 2.2 | — |
+| none | **Rollout over fine-tuned PPO** | 2742 | 2.21 | −11.2% ± 2.0 | +0.5% ± 0.3 |
+| none | **Fine-tuned PPO** | 2790 | 2.38 | −9.7% ± 2.1 | +2.2% ± 0.6 |
+| none | Rollout over PPO | 2816 | 2.49 | −8.8% ± 1.9 | +3.2% ± 0.9 |
+| none | Rollout over fixed-8 h | 2861 | 2.50 | −7.3% ± 1.1 | +4.9% ± 1.5 |
+| none | PPO before fine-tuning | 2952 | 3.30 | −4.4% ± 1.6 | +8.2% ± 1.5 |
+| none | Fixed 8 h + break rule | 3034 | 3.02 | −1.7% ± 1.4 | +11.2% ± 3.3 |
+| none | Fixed 8 h (reference) | 3088 | 3.62 | — | +13.2% ± 2.4 |
+| none | Never rest | 3712 | 7.19 | +20.2% ± 5.6 | +36.0% ± 6.9 |
+| US | **Rollout over fine-tuned PPO** | **2845** | 2.37 | −6.2% ± 1.4 | +4.3% ± 1.8 |
+| US | **Fine-tuned PPO** | 2895 | 2.70 | −4.5% ± 1.8 | +6.1% ± 2.1 |
+| US | Rollout over PPO | 2911 | 2.63 | −4.0% ± 1.5 | +6.7% ± 2.1 |
+| US | Rollout over US driver | 2913 | 2.61 | −4.0% ± 1.3 | +6.7% ± 1.9 |
+| US | US driver + break rule | 2951 | 2.98 | −2.7% ± 1.4 | +8.1% ± 2.7 |
+| US | US driver (reference) | 3032 | 3.66 | — | +11.1% ± 2.4 |
+| US | PPO before fine-tuning | 3040 | 3.48 | +0.3% ± 2.1 | +11.4% ± 3.0 |
+| EU | **Rollout over fine-tuned PPO** | **2932** | 2.47 | −6.6% ± 2.1 | +7.4% ± 2.9 |
+| EU | Rollout over PPO | 2938 | 2.47 | −6.4% ± 2.0 | +7.6% ± 3.2 |
+| EU | Rollout over EU driver | 2938 | 2.48 | −6.4% ± 1.8 | +7.7% ± 2.9 |
+| EU | **Fine-tuned PPO** | 3024 | 2.95 | −3.7% ± 2.1 | +10.8% ± 3.6 |
+| EU | PPO before fine-tuning | 3095 | 3.04 | −1.4% ± 1.0 | +13.4% ± 4.0 |
+| EU | EU driver + break rule | 3118 | 3.02 | −0.7% ± 2.0 | +14.3% ± 4.3 |
+| EU | EU driver (reference) | 3139 | 3.09 | — | +15.0% ± 3.7 |
 
-- **The ranking is DP < rollout over PPO < PPO < rule-based drivers.** Rollout removes 60% of the PPO–DP gap
-  (9.0% → 3.6%), matching the "offline training + online lookahead" argument.
-- **The savings are mostly risk, not time.** Expected crashes per 1000 trips fall from 4.0 (US driver) to
-  2.6 (rollout over PPO), and from 6.8 (never rest) to 2.3 (DP).
-- **Gating matters.** Over the US driver, plain rollout gives −3.5% and gated rollout −5.4%. Over the EU
-  driver, plain rollout gives −1.5% (not significant) and gated rollout −3.7%.
+This run came after fine-tuning (§6.2a). A first run on the first 8 of these trips, before fine-tuning, is what
+§6.2b–6.2d build on; its numbers agree with Table 2 within their intervals (for example, rollout over PPO was
++3.6% ± 1.9 from the DP reference there and is +3.2% ± 0.9 here).
+
+- **The ranking is DP < rollout < PPO < rule-based drivers, and fine-tuning moved PPO most of the way.** Without
+  rules, rollout over the fine-tuned PPO is within 0.5% ± 0.3 of the DP reference, and the fine-tuned PPO alone
+  within 2.2% ± 0.6, against 8.2% ± 1.5 before fine-tuning. The reference is not exact: on 6 of these trips DP
+  on a grid twice as fine is 1.6% ± 0.9 cheaper (`scripts/dp_grid_check.py`), so gaps to the true optimum are
+  about 1–2 points larger.
+- **The better the base policy, the better the rollout.** Rollout gains 7.3% over the fixed-8 h driver, 4.6% ± 0.8
+  over PPO before fine-tuning and 1.7% ± 0.4 over the fine-tuned PPO, which is the "offline training + online
+  lookahead" argument.
+- **Under US rules, fine-tuning turns a PPO that was no better than the driver (+0.3% ± 2.1) into one that is
+  4.5% ± 1.8 cheaper**, and rollout over it is the best legal policy we have (−6.2% ± 1.4). Under EU rules
+  fine-tuning helps less (−2.3% ± 2.1 against PPO before fine-tuning), and the three rollouts are within 0.2% of
+  each other.
+- **The savings are mostly lower risk, not shorter trips.** Expected crashes per 1000 trips fall from 3.66 (US
+  driver) to 2.37 (rollout over the fine-tuned PPO), and from 7.19 (never rest) to 2.14 (DP), while every policy's
+  mean trip duration stays between 37.7 and 39.6 h (Figure 1).
+- **Gating matters.** In the first run (8 trips), gated rollout was cheaper than plain rollout over the same
+  driver by 2.0% ± 1.9 (US) and 2.2% ± 1.2 (EU); without rules the difference (0.8% ± 2.2) is not significant.
 
 **How far are the regulations from optimal?** DP under US or EU rules is not tractable on our hardware at a
-grid fine enough to be trusted (see below), so we measure every policy against the **no-rules optimum**. All
-policies run on the same instances and noise seeds, so these differences are paired across rule sets too.
+grid fine enough to be trusted (see below), so we measure every policy against the **no-rules DP reference** (last
+column of Table 2). It approximates from above the no-rules optimum, which is a lower bound on any legal policy.
 
-**Table 2b.** Paired difference to the no-rules DP optimum (95% CI).
-
-| | US rules | EU rules |
-|---|---|---|
-| Rule-following driver | +14.8% ± 0.9 | +14.1% ± 1.5 |
-| PPO (ours) | +12.0% ± 0.9 | +10.7% ± 1.2 |
-| **Rollout over PPO (ours)** | **+8.1% ± 1.3** | **+9.4% ± 2.0** |
-
-- **Drivers who follow either regulation to the letter end up about 14–15% above the best possible schedule**,
-  and the US and EU drivers are statistically tied.
-- **Within the same rules, our policy closes about half (US) or a third (EU) of that gap.** The remaining
-  8–9% is the cost of the regulation itself under our risk model.
+- **Drivers who follow the regulations to the letter end up 11.1% ± 2.4 (US) and 15.0% ± 3.7 (EU) above it.**
+  The US driver is 3.4% ± 3.5 cheaper than the EU driver, which is not significant.
+- **Within the same rules, rollout over the fine-tuned PPO closes about 60% (US) or half (EU) of that gap.** The
+  remaining 4–7% is an upper bound on what the regulation itself costs under our risk model.
 - **DP under the rules.** The rule clocks multiply the DP state space. With clocks snapped to 1 h, US DP needs
-  up to 20 M states and 47 min per instance, and its policy is *worse* than rollout (+3.3% ± 2.4) and 1.3 h late
-  on average, so it is an approximation, not an optimum. It is kept in `results/e2_solvers.csv` as `dp_approx`.
-  EU DP (extension and reduced-rest counters) did not finish at a 1 h grid; at 1.5 h it was worse than the EU
-  driver. A finer grid needs more than the 17 GB of memory available.
+  up to 20 M states and 47 min per instance. On the 8 trips of the first run its policy was 1.3 h late on average
+  and not distinguishable from rollout (+3.5% ± 9.6), so it is an approximation, not an optimum. It is kept in
+  `results/e2_solvers.csv` as `dp_approx`. EU DP (extension and reduced-rest counters) did not finish at a 1 h
+  grid within the 17 GB of memory available.
+
+### 6.2a Improving the learned policy: fine-tuning worked, imitating rollout did not
+
+Rollout over PPO was much better than PPO alone, and rollout is one step of policy iteration on its base policy.
+We tried two ways to move that improvement into the network. Both chose models on 16 validation trips (20 runs
+each) whose seeds are disjoint from the training and test trips.
+
+**Table 2b.** Validation: paired change against the starting PPO on the validation trips (negative = better).
+Regret: mean held-out regret per labelled state ($, weighted loss). Test: fine-tuned vs. PPO before fine-tuning on
+the 32 trips of Table 2.
+
+| Rules | Imitating rollout: validation (weighted / plain loss) | Imitating rollout: regret | Fine-tuning: validation | Fine-tuning: test |
+|---|---|---|---|---|
+| none | +9.2% ± 6.1 / +6.9% ± 4.7 | 84 → 46 | **−6.2% ± 1.6** | **−5.5% ± 1.2** |
+| US | +22.0% ± 10.5 / +11.4% ± 8.9 | 81 → 77 | **−4.7% ± 1.6** | **−4.8% ± 1.6** |
+| EU | +11.9% ± 5.1 / +5.7% ± 6.3 | 112 → 74 | **−1.1% ± 1.0** | −2.3% ± 2.1 |
+
+- **Imitating rollout (a negative result).** We ran PPO with 10% random actions on 1,000 fresh training trips,
+  labelled every state with more than one legal action with the gated rollout action and rollout's 16-sample
+  Q-values, and trained the network on these labels, starting from PPO (approximate policy iteration by
+  classification, or expert iteration). Besides plain cross-entropy we weighted each state by the margin of its
+  label over the next-best action, and stopped at the epoch with the lowest held-out regret. Training did what it
+  was asked: held-out regret fell by 5–49%, and agreement with rollout rose from 0.35–0.52 to 0.55–0.63. Yet every
+  candidate was *worse* on the validation trips than the PPO it started from, by 6–22% (significantly in 5 of 6
+  cases), so none was kept. A network that copies 60% of rollout's choices drives into states the labels never
+  covered, and its errors compound there (`scripts/distill.py`).
+- **Fine-tuning PPO worked.** We widened the E2 PPO model from 32 to 43 input features (for each of the next
+  three stops, the projected slack to its window for a driver who continues now; the new weights start at zero, so
+  it first acts exactly as before) and continued PPO for 1M steps: learning rate swept over {3e-5, 1e-4, 3e-4}
+  with linear decay, target KL 0.01, larger rollouts and batches, no entropy bonus. The checkpoint that did best on
+  the validation trips was kept (`scripts/finetune_ppo.py`); the largest learning rate won in every rule set. The
+  test gains (5.5%, 4.8%, 2.3%) match the validation gains, so model selection did not overfit the validation
+  trips. We did not separate the effect of the new features from that of the extra training.
+- **The fine-tuned policies drive differently.** Without rules, the network now rests 4.7 times per trip, after
+  5.5 h of driving on average, instead of 1.5 times after 8.0 h. Under US rules it keeps the driver's single long
+  rest but takes 7.5 breaks per trip instead of almost none: the "break every 2 hours" rule of §6.2b, found by
+  the network on its own.
 
 ### 6.2b What our policy does differently, and the same idea written as a rule (RQ3)
 
-Same 8 instances and noise seeds as Table 2. Every rest and break each policy takes is recorded
+The 8 trips of the first E2 run (PPO before fine-tuning). Every rest and break each policy takes is recorded
 (`scripts/rest_patterns.py`).
 
 <p align="center"><img src="results/rest_patterns.png" width="100%" alt="Hours driven before each rest and clock hour of each rest, per policy and rule set"><br>
@@ -391,12 +497,14 @@ Same 8 instances and noise seeds as Table 2. Every rest and break each policy ta
 - **Our policy stops sooner and more often.** Under US rules it rests after a median 4.9 h of driving instead
   of 9.4 h, takes 2–3 rests per trip (half of them 2–4 h naps) and about 4 breaks instead of 0.1, and spends
   about 5 more hours per trip off the road. It reaches each rest about half as tired (fatigue 0.33 vs 0.70).
-- **The fatigue-optimal pattern without rules is frequent short breaks.** DP takes almost no long rest and a
-  30-minute break after roughly every 30 minutes of driving (28.8 breaks in 15 h of driving per trip). This follows from the model: the crash hazard is convex
+- **The DP reference without rules stops often and briefly.** It takes almost no long rest and about 9.4 stops
+  per trip, typically after about 1 h of driving, for a median of 1.5 h: its 28.8 breaks per trip are mostly
+  taken back to back, three at a time. Decisions only happen at rest areas, about 1.1 h of driving apart, so this
+  is close to "stop at every rest area". This follows from the model: the crash hazard is convex
   in fatigue, and a break recovers fatigue at the same rate as a rest (`b_break = b_rest`), so keeping fatigue
   low all the time is cheapest. Real breaks probably recover less, so this part is model-specific.
-- **PPO alone stays close to the driver it was warm-started from**; most of the behaviour change comes from
-  rollout.
+- **PPO before fine-tuning stays close to the driver it was warm-started from**; most of the behaviour change
+  comes from rollout (§6.2a shows what fine-tuning changed).
 - **EU rules sit closer to the fatigue-optimal pattern than US rules.** EU drivers take 2.1 breaks per trip
   (one every 4.5 h of driving) against 0.1 for US drivers, and EU rests are nearer DP's in Wasserstein distance
   (hours driven before a rest: 2.0 vs 2.6; rest length: 6.8 vs 7.8).
@@ -404,22 +512,25 @@ Same 8 instances and noise seeds as Table 2. Every rest and break each policy ta
 **Writing the strategy as a rule.** We searched a family of rules a regulation could state, using only hours
 of driving (which tachographs and ELDs already record): *the existing rules, plus a break after every B hours of
 driving and a daily rest after D hours of driving*, B ∈ {2, 3, 4, ∞}, D ∈ {4, …, 10, ∞}. The best (B, D) was
-chosen on 8 separate training instances and then tested on the E2 instances, paired with Table 2
-(`scripts/rule_search.py`).
+chosen on 8 separate training instances and then tested on the 8 trips of the first E2 run
+(`scripts/rule_search.py`), and later on all 32 trips of Table 2.
 
-**Table 2d.** Best simple rule per rule set, on the held-out E2 instances (95% CI).
+**Table 2d.** Best simple rule per rule set, on the 8 held-out trips of the first E2 run (95% CI over trips).
 
-| Rules | Best rule found | vs. reference driver | vs. PPO | vs. rollout over PPO | vs. no-rules optimum |
+| Rules | Best rule found | vs. reference driver | vs. PPO | vs. rollout over PPO | vs. no-rules DP |
 |---|---|---|---|---|---|
-| US | **US rules + a 30-min break every 2 h of driving** (daily rest after 10 h) | **−4.8% ± 0.3** | −2.4% ± 0.2 | +1.2% ± 0.8 | +9.3% ± 0.9 |
-| EU | EU rules + a 45-min break every 4 h (daily rest after 9 h) | −0.9% ± 0.9 | +2.1% ± 0.8 | +3.5% ± 1.2 | +13.0% ± 1.3 |
-| none | Break every 2 h, daily rest after 9 h | −1.2% ± 0.9 | +3.5% ± 1.4 | +9.4% ± 2.0 | +12.8% ± 1.5 |
+| US | **US rules + a 30-min break every 2 h of driving** (daily rest after 10 h) | **−4.8% ± 2.3** | −2.4% ± 1.0 | +1.2% ± 2.4 | +9.3% ± 6.7 |
+| EU | EU rules + a 45-min break every 4 h (daily rest after 9 h) | −0.9% ± 2.6 | +2.1% ± 1.4 | +3.5% ± 2.4 | +13.0% ± 8.6 |
+| none | Break every 2 h, daily rest after 9 h | −1.2% ± 3.7 | +3.5% ± 9.1 | +9.4% ± 9.2 | +12.8% ± 9.6 |
 
-- **Under US rules, one extra sentence of law captures about 80% of what our policy gains**: "take a 30-minute
-  break every 2 hours of driving" instead of once after 8 hours. It beats PPO and comes within 1.2% of rollout
-  over PPO, with no learning or lookahead at run time.
-- **Under EU rules the same idea adds little** (−0.9%, not significant), because the EU already requires a break
-  every 4.5 h. What rollout adds there (naps, earlier daily rests) is not in this rule family.
+- **Under US rules, one extra sentence of law captures about two thirds of what lookahead gains**: "take a
+  30-minute break every 2 hours of driving" instead of once after 8 hours. On all 32 trips of Table 2 it gives
+  −2.7% ± 1.4, against −4.0% ± 1.3 for rollout over the same driver, and is not significantly worse than that
+  rollout (+1.3% ± 1.4), with no learning or lookahead at run time. The fine-tuned PPO converged to the same habit
+  (§6.2a).
+- **Under EU rules the same idea adds little** (−0.9% ± 2.6 on 8 trips, −0.7% ± 2.0 on 32, neither significant),
+  because the EU already requires a break every 4.5 h. What rollout adds there (naps, earlier daily rests) is not
+  in this rule family.
 - **Caveat.** This rule is the best *in our model*, and the model rewards breaks generously (above). It is a
   hypothesis to test against real crash data, not a recommendation to regulators.
 - A first attempt to distil rollout into a depth-3 decision tree did not work: unweighted it always predicts
@@ -429,9 +540,9 @@ chosen on 8 separate training instances and then tested on the E2 instances, pai
 ### 6.2c The cost vs. crash-risk frontier (RQ1)
 
 The literature review planned to trace this frontier with constrained RL. On these instances the no-rules DP is
-exact and takes about 11 s, so we trace it directly: solve DP for crash costs C_A from USD 0 to 3.2M and record
+fast (about 11 s), so we trace it directly: solve DP for crash costs C_A from USD 0 to 3.2M and record
 each DP policy's operating cost (time + distance + lateness) and expected crashes (`scripts/frontier.py`). Every
-policy from Table 2 is then placed against it.
+policy of the first E2 run (8 trips, PPO before fine-tuning) is then placed against it.
 
 <p align="center"><img src="results/frontier.png" width="80%" alt="Operating cost versus expected crashes: the DP frontier and every policy"><br>
 <em>Figure 2c. The best possible trade-off without rules (green), and every policy at C_A = USD 200k.</em></p>
@@ -463,51 +574,60 @@ policy from Table 2 is then placed against it.
 The same comparison under all five hazard models (`scripts/robustness.py`). PPO was trained only on the
 combined model, so this check uses rollout over the rule-following drivers instead of rollout over PPO.
 
-**Table 2f.** Paired gaps (95% CI). "vs. optimum" is the no-rules DP optimum under the same hazard model.
+**Table 2f.** Paired gaps (95% CI over the 8 trips of the first E2 run). "vs. optimum" is the no-rules DP
+reference under the same hazard model. Bold: the interval excludes zero.
 
 | Hazard model | US driver vs. optimum | EU driver vs. optimum | Rollout vs. US driver | Rollout vs. EU driver | "US + break every 2 h" vs. US driver |
 |---|---|---|---|---|---|
-| combined (default) | +14.8% ± 0.9 | +14.1% ± 1.5 | −5.4% ± 0.8 | −3.7% ± 1.5 | **−4.8% ± 0.3** |
-| fatigue only | +15.1% ± 0.9 | +15.4% ± 1.4 | −3.8% ± 1.0 | −3.7% ± 1.5 | **−4.3% ± 0.3** |
-| traffic | +11.4% ± 0.9 | +16.1% ± 1.4 | −1.9% ± 1.0 | −3.8% ± 1.6 | +0.5% ± 0.2 |
-| night | +4.0% ± 0.8 | +9.9% ± 1.5 | −0.6% ± 0.3 | −2.1% ± 1.5 | +0.8% ± 0.2 |
-| flat | +2.9% ± 0.8 | +8.0% ± 1.4 | −0.6% ± 0.5 | −1.9% ± 1.5 | +0.6% ± 0.2 |
+| combined (default) | **+14.8% ± 7.1** | **+14.1% ± 8.1** | **−5.4% ± 3.7** | **−3.7% ± 1.8** | **−4.8% ± 2.3** |
+| fatigue only | **+15.1% ± 6.9** | **+15.3% ± 7.7** | **−3.8% ± 3.2** | **−3.7% ± 1.9** | **−4.3% ± 1.9** |
+| traffic | **+11.4% ± 7.0** | **+16.1% ± 8.3** | −1.9% ± 2.8 | −3.8% ± 3.9 | +0.5% ± 0.7 |
+| night | +4.0% ± 6.5 | **+9.9% ± 8.1** | −0.6% ± 0.8 | −2.1% ± 2.3 | **+0.8% ± 0.6** |
+| flat | +2.9% ± 6.5 | **+8.0% ± 7.8** | −0.6% ± 1.5 | −1.9% ± 3.4 | +0.6% ± 0.6 |
 
-- **Holds across the family:** rollout beats the rule-following driver under every hazard model and both rule
-  sets, and the rule-following drivers are always above the no-rules optimum.
-- **Depends on the model:** the size of the gap. It is 11–16% when crash risk depends on fatigue or traffic, and
-  3–10% when it does not.
-- **US vs. EU:** tied when risk depends on fatigue; otherwise the US driver is closer to the optimum, because the
-  EU's extra breaks and longer rests cost time without lowering a risk that does not depend on fatigue.
-- **"Break every 2 h" helps only when crash risk depends on fatigue** (−4.8% and −4.3%). Under the night, traffic
-  and flat models it costs 0.5–0.8%. So it is a conclusion about fatigue-driven risk, not a general one.
+With 8 trips the intervals are wide, so we separate what the data support from what they only suggest.
+- **Rollout is never worse than the rule-following driver** (every point estimate is negative), but it is
+  significantly better only when risk is fatigue-driven (`combined`, `fatigue`). Under the other three models
+  its gain of 0.6–3.8% is within the noise.
+- **The rule-following drivers are significantly above the no-rules reference** under the fatigue-driven and
+  traffic models (11–16%), and the EU driver under every model; the US driver's 3–4% gap under `night` and
+  `flat` is not significant.
+- **"Break every 2 h" helps significantly only when crash risk depends on fatigue** (−4.8% and −4.3%). Under the
+  night, traffic and flat models it costs 0.5–0.8%, significantly so under `night`. So it is a conclusion about
+  fatigue-driven risk, not a general one.
+- **US vs. EU:** when risk does not depend on fatigue, the point estimates put the US driver closer to the
+  reference, as expected if the EU's extra breaks and longer rests cost time without lowering risk; but the two are
+  never significantly different.
 
 ### 6.3 Transfer to real routes
 
-**Table 3.** Rollout and PPO trained on synthetic 3-delivery trips only. Paired difference vs. the rule-based driver.
+**Table 3.** Rollout and PPO trained on synthetic 3-delivery trips only. Paired difference vs. the rule-based
+driver, with 95% CIs over routes.
 
 | Route set | Rules | Rollout(driver) | PPO (synthetic only) |
 |---|---|---|---|
-| Alcaraz (Spain), 19 routes | EU | **−11.1% ± 0.8** | +1.7% ± 0.6 |
-| | US | **−13.2% ± 0.8** | +50.0% ± 3.4 (all trips time out) |
-| US, 60 routes | EU | **−4.0% ± 0.7** | +38.3% ± 3.0 (16% time out) |
-| | US | **−2.6% ± 0.4** | +55.6% ± 3.4 (17% time out) |
-| | none | — | +11.3% ± 1.1 vs fixed-8 h |
+| Alcaraz (Spain), 19 routes | EU | **−11.1% ± 2.4** | +2.0% ± 2.3 |
+| | US | **−13.2% ± 3.2** | +50.0% ± 14.5 (all trips time out) |
+| US, 60 routes | EU | **−3.3% ± 0.9** | +40.3% ± 13.5 (16% time out) |
+| | US | **−2.6% ± 0.7** | +55.6% ± 15.1 (17% time out) |
+| | none | — | +11.3% ± 4.8 vs fixed-8 h |
 
 Rollout needs only the simulator and a base policy, so it transfers. PPO does not: it learned to over-rest on
-states it never saw.
+states it never saw. Under EU rules on the Alcaraz routes, rollout has 37% fewer expected crashes than the driver
+and three quarters less lateness.
 
-**Table 4.** PPO trained on mixed instances (§4.1), on held-out routes only. Mean over 3 seeds [range].
+**Table 4.** PPO trained on mixed instances (§4.1), on held-out routes only. Mean over 3 seeds [range]; old PPO
+and rollout with 95% CIs over routes.
 
 | Rules | Old PPO, US test | **Mixed PPO, US test** | Rollout, US test | Old PPO, Alcaraz | **Mixed PPO, Alcaraz** | Rollout, Alcaraz |
 |---|---|---|---|---|---|---|
-| none | +12.9% | **−7.5%** [−8.6, −6.8] | — | +33.0% | **−8.7%** [−10.3, −7.0] | — |
-| US | +67.6% | **±0.0%** [−0.3, +0.3] | −1.8% | +50.0% | **−7.5%** [−11.7, −2.5] | −13.2% |
-| EU | +47.7% | **−3.3%** [−5.3, −0.4] | −4.5% | +1.7% | +16.7% [−7.8, +36.1] | −11.1% |
+| none | +12.9% ± 11.1 | **−7.5%** [−8.6, −6.8] | — | +33.0% ± 19.5 | **−8.7%** [−10.3, −7.0] | — |
+| US | +67.6% ± 32.9 | **±0.0%** [−0.3, +0.3] | −1.8% ± 1.7 | +50.0% ± 14.5 | **−7.5%** [−11.7, −2.5] | −13.2% ± 3.2 |
+| EU | +49.1% ± 32.6 | **−2.4%** [−4.4, +0.5] | −4.4% ± 3.0 | +2.0% ± 2.3 | +17.1% [−7.5, +36.5] | −11.1% ± 2.4 |
 
 - **The training distribution was the problem.** With the same algorithm, network and budget, PPO moves from
-  13–68% worse than the driver to matching or beating it in 5 of 6 settings. Time-outs on US test routes fall
-  from about 20% to 0–2%.
+  13–68% worse than the driver in five of six settings (all but EU rules on the Alcaraz routes, +2.0% ± 2.3) to
+  matching or beating it in 5 of 6. Time-outs on US test routes fall from about 20% to 0–2%.
 - **PPO beats the hand-written policy where there are no rules** (−7.5%, −8.7%), mainly by cutting lateness.
 - **Rollout is still best under regulation** and needs no training. The best PPO seed comes within 1.5 points
   of it (US rules, Alcaraz).
@@ -515,9 +635,8 @@ states it never saw.
 ### 6.4 Diagnosing and fixing the EU long-trip failure
 
 Under EU rules on multi-day trips, two of three seeds time out (60% and 96% of Alcaraz trips). EU rules allow
-only three reduced 9 h rests. After those, a 9 h or 10 h rest is still legal but no longer resets the
-driving clocks, and these seeds keep taking them (6–8 per trip against the driver's 3), wasting 9–10 h each
-time. We test two fixes with 3 seeds each:
+only three reduced 9 h rests per week. After those, a 9 h or 10 h rest is still legal but no longer resets the
+driving clocks, and these seeds keep taking them, wasting 9–10 h each time. We test two fixes with 3 seeds each:
 - **(a) oversample long trips** in training (50% instead of 30%);
 - **(b) mask the rests that can no longer qualify** (`EnvConfig(mask_dead_rest=True)`, off by default so all
   earlier results reproduce).
@@ -526,12 +645,12 @@ time. We test two fixes with 3 seeds each:
 
 | Variant | US test: cost | US test: time-outs | Alcaraz: cost | Alcaraz: time-outs |
 |---|---|---|---|---|
-| Mixed PPO (Table 4) | **−3.3%** [−5.3, −0.4] | 0 / 0 / 2% | +16.7% [−7.8, +36.1] | 60 / 0 / 96% |
-| (a) oversample long trips | −2.0% [−2.2, −1.8] | 0 / 0 / 0% | +6.1% [−6.5, +28.8] | 100 / 1 / 2% |
-| (b) mask dead rests | −1.5% [−5.6, +2.7] | 0 / 0 / 0% | **±0.0%** [−3.5, +6.4] | **0 / 0 / 22%** |
-| Rollout (EU driver), for reference | −4.5% | 0% | −11.1% | 1% |
+| Mixed PPO (Table 4) | −2.4% [−4.4, +0.5] | 0 / 0 / 2% | +17.1% [−7.5, +36.5] | 60 / 0 / 96% |
+| (a) oversample long trips | −1.1% [−1.3, −0.9] | 0 / 0 / 0% | +6.5% [−6.2, +29.3] | 100 / 1 / 2% |
+| (b) mask dead rests | −0.5% [−4.7, +3.7] | 0 / 0 / 0% | **+0.3%** [−3.2, +6.7] | **0 / 0 / 22%** |
+| Rollout (EU driver), for reference | −4.4% ± 3.0 | 0% | −11.1% ± 2.4 | 1% |
 
-- **Masking is the better fix.** On the long Alcaraz trips it brings the worst seed from +36% to +6% and
+- **Masking is the better fix.** On the long Alcaraz trips it brings the worst seed from +36.5% to +6.7% and
   removes time-outs in two of three seeds. Oversampling long trips helps on average, but one seed still times
   out on every trip.
 - **The mask costs nothing elsewhere.** The rule-following driver and rollout are unchanged under it
@@ -610,15 +729,60 @@ What these show:
 - These instances are in a soft-window regime: even the optimal route is late by about 20 h in total at *n* = 7,
   because windows are drawn independently of any feasible order.
 
+### 6.7 Head-to-head with Alcaraz et al. (2022) on their own route cost
+
+Alcaraz et al. score a route by **pallets delivered late + rest reductions + driving extensions**. A delivery
+counts as late if its service finishes after the window closes. We added this cost to our simulator
+(`EnvConfig(objective="paper")`) and evaluated their six routes under EU rules, with 200 runs per route, next
+to their Table 8. "Economical driver" never reduces a rest or extends driving, like their base policies 2 and 3.
+Both rollouts use 16 simulations per decision.
+
+**Table 8.** Mean route cost per route (lower is better). The paper's numbers come from its own simulator. Our
+middle block optimises the paper's cost; our last block optimises USD and is only scored on the paper's cost.
+
+| Policy | 1 | 2 | 3 | 4 | 5 | 6 | Mean [95% CI] |
+|---|---|---|---|---|---|---|---|
+| *Alcaraz et al., Table 8* | | | | | | | |
+| Base policy | 18.90 | 6.56 | 0.18 | 7.23 | 0.27 | 7.26 | 6.73 |
+| DQN (trained per route) | 8.95 | 6.11 | 0.07 | 3.82 | 0.37 | 7.06 | 4.40 |
+| Rollout (MCTS, *S* = 10, *l* = 2) | 2.38 | 1.35 | 0.01 | **0.85** | **0.02** | 2.04 | 1.11 |
+| *Ours, optimising their cost* | | | | | | | |
+| EU driver (uses every reduction and extension) | 18.64 | 5.13 | 5.46 | 23.57 | 7.70 | 11.74 | 12.04 [11.92, 12.16] |
+| Economical driver | 2.19 | 0.55 | 0.16 | 13.05 | 1.46 | 7.14 | 4.09 [3.91, 4.27] |
+| Rollout (EU driver) | 7.19 | 5.03 | 4.66 | 6.72 | 3.83 | 8.69 | 6.02 [5.83, 6.20] |
+| **Rollout (economical driver)** | **0.66** | **0.14** | **0.00** | 1.54 | 1.26 | **0.91** | **0.75** [0.62, 0.88] |
+| *Ours, optimising USD* | | | | | | | |
+| PPO mixed (3 seeds) | 9.38 | 5.03 | 4.70 | 15.14 | 6.08 | 8.18 | 8.09 |
+| PPO maskrest (3 seeds) | 22.88 | 5.36 | 9.16 | 24.59 | 6.17 | 16.07 | 14.04 |
+| Rollout (EU driver) | 20.93 | 15.14 | 15.41 | 15.86 | 16.21 | 10.70 | 15.71 |
+
+What this shows:
+- **On their cost, our one-step rollout reaches their level**: 0.75 against their 1.11 on average, lower on
+  routes 1, 2, 3 and 6 and higher on routes 4 and 5. It does this without a per-route trained model or a tree
+  search. It cuts the economical driver's cost by 82% (their rollout cuts their base policy's by 84%).
+- **The base policy matters more than the lookahead.** Rollout over a driver that spends every reduction and
+  extension stays at 6.02, because each one costs a point; on their cost the right default is to spend none.
+- **Our USD-trained policies do badly on their cost (8–16), and should.** In dollars, a reduced rest or extension
+  that saves driving time is worth it, and the crash term pushes deliveries later. The two objectives disagree,
+  so the dollar results in §6.3 and this table measure different things.
+- **This is indicative, not a like-for-like benchmark.** The simulators differ: we add fatigue, crash risk and
+  crash delays, and leave out split breaks, split rests and incidents. Our economical driver (4.09) already
+  beats their base policy (6.73), so our version of the routes is easier and absolute numbers do not transfer.
+  The comparison that holds is the relative gain of lookahead over each paper's own base policy.
+
 ---
 
 ## 7 Discussion and limitations
 
 - **What learning buys depends on the level.** At the scheduling level, online lookahead is the most reliable
-  gain and offline RL helps only with a representative training distribution. At the routing level the
+  gain and offline RL helps only with a representative training distribution; fine-tuned, PPO comes within 2.2% of
+  the no-rules DP reference on synthetic trips, and rollout over it within 0.5%. At the routing level the
   headroom over simple heuristics is large, and the published ranking of neural methods (CaR > PIP > plain POMO)
   holds. With a fast, accurate surrogate, learning pays off as a source of diverse starting routes for search,
   where it halves the time, rather than as a solver on its own (§6.6).
+- **Copying lookahead into the network did not work.** Imitating rollout's choices on the states PPO visits made
+  every network worse (§6.2a). Fine-tuning with PPO did work, but we did not separate the effect of the new
+  look-ahead features from that of the extra training.
 - **Risk acts through the schedule, not the order.** Under our hazard model, safer routing means better-timed
   rests and road choice. This is a statement about the model family, to be re-checked with a fatigue-dominated
   hazard and a higher crash cost.
@@ -627,8 +791,9 @@ What these show:
 - **Simplified rules.** No sleeper-berth splits, split breaks or weekly limits. Trips are under a week.
 - **Breaks recover fatigue as fast as rest.** The model uses the same recovery rate for a 30-min break and for
   sleep, which makes frequent breaks look very good (§6.2b). The "break every 2 h" result depends on it.
-- **No exact optimum under the rules.** DP is exact only without rules; under US and EU rules the clock state is
-  too large for this hardware, so gaps under the rules are measured to the no-rules optimum (§6.2).
+- **No exact optimum under the rules.** Without rules DP is a discretised reference that approximates the optimum
+  from above; under US and EU rules the clock state is too large for this hardware, so gaps under the rules are
+  measured to the no-rules DP reference (§6.2).
 - **Compact re-implementations.** The neural routing methods are faithful in structure, not in scale. Their
   absolute numbers should not be compared with the original papers.
 
@@ -640,7 +805,7 @@ What these show:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install numpy scipy pandas matplotlib gymnasium torch stable-baselines3 sb3-contrib tabulate pytest pyvrp
+.venv/bin/pip install -r requirements.txt
 git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-route   # the 19 Alcaraz routes
 .venv/bin/python -m pytest -q tests
 ```
@@ -653,13 +818,19 @@ git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-r
 | Frontier (Fig. 2c, Table 2e) | `scripts/frontier.py` (about 2 min; `--replot` redraws from `results/frontier.csv`) |
 | Robustness (Table 2f) | `scripts/robustness.py` (about 5 min) |
 | Rest patterns and the simple rule (Fig. 2b, Tables 2c–2d) | `scripts/rest_patterns.py` (about 15 min), then `scripts/rule_search.py` (under a minute); both need the PPO models and `results/e2_solvers.csv` |
-| E1, E2 (Fig. 1–2, Tables 2, 2b) | `.venv/bin/python scripts/run_experiments.py` (`--quick` for a smoke test); `scripts/plot_results.py`. The committed results also ran approximate DP under US rules: `run_experiments.py --skip-e1 --dp-rules none,us --dp-clock 1.0 --dp-workers 3` (about 80 min on 8 cores, 17 GB) |
+| E1 and the first E2 run (Fig. 2; the 8-trip run behind Tables 2c–2f) | `.venv/bin/python scripts/run_experiments.py` (`--quick` for a smoke test); `scripts/plot_results.py`. The committed results also ran approximate DP under US rules: `run_experiments.py --skip-e1 --dp-rules none,us --dp-clock 1.0 --dp-workers 3` (about 80 min on 8 cores, 17 GB) |
 | Table 3 | `scripts/eval_us_routes.py --source alcaraz --rollout`; `scripts/eval_us_routes.py --split all --rollout` |
 | Mixed PPO (Table 4) | `scripts/train_ppo.py --rules $r --instances mixed --seed $s`; `scripts/eval_us_routes.py --split test --rollout --ppo-tag _mixed --seeds 0,1,2` (and `--source alcaraz`) |
 | EU fixes (Table 5) | `train_ppo.py --rules eu --instances mixed --mix us=0.3,synth=0.2,long=0.5 --tag _mixlong`; `train_ppo.py --rules eu --instances mixed --mask-dead-rest --tag _maskrest` |
 | Go/no-go (Table 6) | `scripts/phaseb_gonogo.py --n 7 --instances 20 --runs 8 --tw-width 12,36` |
 | Routing benchmark (Table 7, Fig. 3) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py --sizes 7,10,15 --instances 30`; `scripts/plot_phaseb.py` |
+| Head-to-head with Alcaraz et al. (Table 8) | `scripts/compare_alcaraz.py --runs 200 --objective paper`; `--objective usd` for the USD-trained policies |
 | Paired differences | `scripts/paired.py <eval.csv>` |
+| Fine-tuned PPO (Table 2b) | `scripts/finetune_ppo.py --rules $r` (learning-rate sweep, the best checkpoint on validation trips; about 10 min per rule set) |
+| Imitation of rollout, negative result (Table 2b) | `scripts/distill.py --rules $r` (`--loss ce` for the unweighted ablation) |
+| E2 on 32 trips (Table 2, Fig. 1) | `scripts/eval_improved.py` (about 1 h on 6 cores); `scripts/tables.py` prints Tables 2–5 with CIs over trips or routes; `scripts/plot_results.py` redraws Fig. 1 |
+| Demo models | the actor weights in `models/*.npz` come from `FastPolicy(model).save(...)` (`truckrl/gym_env.py`) |
+| Road shapes for the demo map | `scripts/build_route_geometry.py` (from the cached OSRM responses in `data/raw/osrm_cache/`) |
 | [Trip replay](#interactive-trip-replay) (interactive) | `scripts/export_traces.py`, then `python3 -m http.server 8000 -d results` and open [`trip_replay.html`](results/trip_replay.html) |
 
 Rebuilding the US routes (optional; `data/us_routes.json` is committed) needs the raw downloads in `data/raw/`:
@@ -684,8 +855,11 @@ truckrl/
   seq_tools.py     surrogate cost, HOS clock, routing baselines, PyVRP baseline
   seq_models.py    C1 POMO+PIP, C2 CaR, C3 NeuOpt-lite
 scripts/           training, evaluation, experiments, data building (see 8.2)
+demo.py            interactive demo (local app; truckrl/demo_page.html is its page)
+models/            actor weights of the trained PPO policies used by the demo (numpy .npz)
 data/us_routes.json  the 60 US routes
-docs/              research plan and annotated related work
+data/us_routes_geometry.json  their road shapes (OpenStreetMap via OSRM), for the demo map
+docs/              annotated related work
 results/           CSVs, logs, figures, trip replay page
 tests/             legality, fatigue dynamics, cost accounting, DP sanity, samplers, masks
 ```

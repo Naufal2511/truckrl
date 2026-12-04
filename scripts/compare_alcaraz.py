@@ -11,7 +11,7 @@ where a delivery is late if its service *finishes* after the window closes, and 
 the route file's demands / 10 (as in their route_environment_q.compute_trace_cost).
 This script measures that metric for our policies in our simulator, alongside our own
 dollar cost. The simulators differ (see README §6.7), so this is an indicative comparison.
-Writes results/alcaraz_paper_metric.csv.
+Writes results/alcaraz_paper_metric.csv (or alcaraz_paper_objective.csv with --objective paper).
 """
 from __future__ import annotations
 
@@ -122,12 +122,14 @@ def main():
     per_route = df.groupby(["family", "route"]).paper_cost.mean().unstack()
     for name, vals in PAPER.items():
         per_route.loc[f"[paper] {name}"] = vals
-    per_route["mean"] = per_route.mean(1)
+    per_route["mean"] = per_route.mean(axis=1)
     print(f"Policies optimise: {a.objective}. Paper metric (late pallets + reductions + extensions), mean per route:")
     print(per_route.round(2).to_string())
     print("\nComponents (ours, mean over routes):")
-    print(df.groupby("family")[["late_pallets", "late_stops", "reductions", "extensions", "cost_usd", "truncated"]]
-          .mean().round(2).to_string())
+    cols = ["late_pallets", "late_stops", "reductions", "extensions", "truncated"]
+    if a.objective == "usd":                                      # in paper mode cost_usd is the paper cost again
+        cols.insert(4, "cost_usd")
+    print(df.groupby("family")[cols].mean().round(2).to_string())
 
 
 if __name__ == "__main__":
