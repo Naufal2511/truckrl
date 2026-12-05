@@ -298,7 +298,7 @@ $("verdict").innerHTML = D.verdict.map(s => `<li>${s}</li>`).join("");
     notes.push(`Worth a look at this size: ${link(R.picks.learned_best, `instance ${R.picks.learned_best}`)} (learned starts beat random starts by ${R.picks.learned_best_pct.toFixed(1)}%) and ` +
       `${link(R.picks.random_best, `instance ${R.picks.random_best}`)} (random starts beat learned starts by ${R.picks.random_best_pct.toFixed(1)}%).`);
   }
-  notes.push(`The routing networks were trained under US rules on random instances; these ${C.instances} per size were never seen in training (the report's Table 7).`);
+  notes.push(`The routing networks were trained under US rules on random instances; these ${C.instances} per size were never seen in training (README Table 11).`);
   if (!live) {
     $("scn").querySelectorAll("select, button").forEach(e => { e.disabled = true; });
     notes.unshift(`This page shows one saved instance. Run <code>python demo.py --phaseb</code> to pick another one and rerun.`);
@@ -527,7 +527,7 @@ function buildTables() {
   $("table-note").innerHTML = notes.join(" ");
   if (!R) return;
   $("report-card").hidden = false;
-  $("report-title").textContent = `Across all ${R.instances} held-out instances with ${M.n} deliveries (the report's Table 7)`;
+  $("report-title").textContent = `Across all ${R.instances} held-out instances with ${M.n} deliveries (README Table 11)`;
   $("report-sub").textContent = `From results/phaseb_bench_us.csv. Gap: ${M.n <= 8 ? "above the exact optimum" : "above the best route any method found"}, mean over instances. Bold rows are ours.`;
   $("report").innerHTML = `<table><thead><tr><th>Method</th><th class="l">Kind</th><th>Mean gap</th><th>Median gap</th><th>Optimal on</th><th>Late h</th><th>Crashes / 1,000</th><th>Compute s</th></tr></thead><tbody>` +
     R.rows.map(r => `<tr class="${r.ours ? "our-row" : ""}"><td><span class="sw" style="background:${gcol(r.group)}"></span>${esc(r.label)}</td><td class="l">${esc(D.groups[r.group])}</td>` +

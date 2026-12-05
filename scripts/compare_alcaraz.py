@@ -10,7 +10,7 @@ here, matched by total distance) under EU rules. Its route cost is
 where a delivery is late if its service *finishes* after the window closes, and pallets are
 the route file's demands / 10 (as in their route_environment_q.compute_trace_cost).
 This script measures that metric for our policies in our simulator, alongside our own
-dollar cost. The simulators differ (see README §6.7), so this is an indicative comparison.
+dollar cost. The simulators differ (see README §6.7b), so this is an indicative comparison.
 Writes results/alcaraz_paper_metric.csv (or alcaraz_paper_objective.csv with --objective paper).
 """
 from __future__ import annotations

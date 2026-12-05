@@ -1,4 +1,4 @@
-"""Every Phase B method of the benchmark (Table 7), by name, for scripts/phaseb_bench.py and the demo.
+"""Every Phase B method of the benchmark (README Table 11), by name, for scripts/phaseb_bench.py and the demo.
 
 `solve(name, si, rules, nets, idx)` returns the visiting order a method picks. `nets` holds the trained
 networks, from numpy (truckrl/seq_numpy.py, no PyTorch needed) or from the PyTorch checkpoints that

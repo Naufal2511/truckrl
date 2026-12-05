@@ -498,11 +498,11 @@ def render(data: dict, page: str = "demo_page.html") -> str:
 
 
 # ------------------------------------------------------------------------------------------ Phase B
-# The planner also chooses the delivery order. Every method of the report's routing benchmark (Table 7) runs
+# The planner also chooses the delivery order. Every method of the report's routing benchmark (README Table 11) runs
 # live on one of its held-out instances; each order is then driven by the US rule-following driver.
 PB_SIZES = (7, 10, 15)
-PB_INSTANCES = 30                       # held-out instances per size, as in Table 7
-PB_RUNS = 16                            # draws of travel-time luck per order, as in Table 7
+PB_INSTANCES = 30                       # held-out instances per size, as in README Table 11
+PB_RUNS = 16                            # draws of travel-time luck per order, as in README Table 11
 PB_RULES = "us"                         # the routing networks were trained under US rules
 PB_OURS = "POMO+PIP top-4 + LS"
 PB_CONTROL = "4 random starts + LS"
@@ -537,7 +537,7 @@ def pb_nets():
 
 
 def pb_job(args) -> dict:
-    """One method on one instance: its order, compute time, the stochastic evaluation of Table 7, and one replay."""
+    """One method on one instance: its order, compute time, the stochastic evaluation of README Table 11, and one replay."""
     import warnings
     from truckrl.seq_methods import solve
     from truckrl.seq_tools import stochastic_cost, surrogate_cost
