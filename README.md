@@ -5,10 +5,67 @@
 *CSCE-642: Reinforcement Learning, course project, December 2026. Builds on Alcaraz et al. (2022), "Online model-based reinforcement
 learning for decision-making in long distance routes", Transportation Research Part E 164:102790.*
 
-[Abstract](#abstract) · [What we add](#what-we-add-to-alcaraz-et-al-2022) · [Results at a glance](#results-at-a-glance) ·
-[Phase B in short](#phase-b-in-short-choosing-the-delivery-order) · [Run the demo](#run-the-demo) ·
-[Method](#3-problem-formulation) · [Experiments](#6-results) · [Trip replay](#interactive-trip-replay) ·
-[Reproduce](#8-reproducibility) · [Citation](#citation)
+A truck driver must deliver on time, obey the hours-of-service (HOS) rules, and not crash. Fatigue raises crash
+risk, especially at night and on unlit roads. We build a simulator of this problem and compare dynamic
+programming, rollout (online lookahead) and PPO (offline RL) on synthetic trips and on real Spanish and US routes.
+We then let the planner also choose the delivery order, an NP-hard routing problem, and benchmark learned routing
+methods against the optimum.
+
+---
+
+## Quick start: run the demo
+
+You need **Python 3.10 or newer** and a web browser. No GPU, no PyTorch, no training: the trained models are
+included in `models/`.
+
+**macOS / Linux**
+
+```bash
+git clone https://github.com/Naufal2511/truckrl.git
+cd truckrl
+python3 -m venv .venv
+.venv/bin/pip install numpy scipy pandas gymnasium
+.venv/bin/python demo.py
+```
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/Naufal2511/truckrl.git
+cd truckrl
+python -m venv .venv
+.venv\Scripts\pip install numpy scipy pandas gymnasium
+.venv\Scripts\python demo.py
+```
+
+`demo.py` starts a small local web app and opens it in your browser at <http://127.0.0.1:8765> (if that port is
+busy it picks another and prints the address). Stop it with **Ctrl+C** in the terminal. It has two pages, switched
+with the tabs at the top:
+
+| Page | What it shows | How to use it |
+|---|---|---|
+| **Phase A**: how to drive a given trip | The rule-following driver, our PPO policy and our rollout planner drive the same trip with the same random travel times, on a map of a real US freight route, with a timeline of driving, breaks and rests, fatigue, crash risk and cost | Pick a route, the rules (US, EU, none), the crash-risk model, the crash cost, the random seed and the number of repeats, then press **Run** (2–20 s) |
+| **Phase B**: which order to deliver in | Every routing method of the report (simple rules, local search, PyVRP, the learned POMO+PIP, CaR and NeuOpt networks, learned starts + local search, the exact optimum) on one held-out instance, each order then driven by the US driver | Pick 7, 10 or 15 deliveries and one of 30 held-out instances, then press **Run** (3–20 s) |
+
+Useful options (`.venv/bin/python demo.py --help` lists them all):
+
+```bash
+.venv/bin/python demo.py --phaseb                          # open directly on the Phase B page
+.venv/bin/python demo.py --route us:14 --rules eu          # start Phase A on US route 14 under EU rules
+.venv/bin/python demo.py --out demo.html                   # write one scenario as a self-contained page, no server
+```
+
+The map tiles need an internet connection; everything else runs offline. PyVRP is optional
+(`.venv/bin/pip install pyvrp`); without it, the Phase B page simply leaves PyVRP out. To retrain models or rerun
+the experiments, see [Reproducibility](#8-reproducibility).
+
+---
+
+**Contents:** [Abstract](#abstract) · [What we add](#what-we-add-to-alcaraz-et-al-2022) ·
+[Results at a glance](#results-at-a-glance) · [Phase B in short](#phase-b-in-short-choosing-the-delivery-order) ·
+[The demo in detail](#the-demo-in-detail) · [Trip replay](#interactive-trip-replay) ·
+[Problem](#3-problem-formulation) · [Methods](#4-methods) · [Results](#6-results) ·
+[Limitations](#7-discussion-and-limitations) · [Reproducibility](#8-reproducibility) · [Citation](#citation)
 
 ---
 
@@ -48,8 +105,8 @@ federal truck-parking data.
 4. **Choosing the stop order matters a great deal:** the best simple heuristic is 22–50% above the optimum. The
    crash-risk model rarely changes which order is best; risk is decided by *how* a route is driven.
 5. **Learned routing works best combined with search.** We implement compact versions of the three strongest
-   published neural routing methods (POMO+PIP, CaR, NeuOpt). The published ranking holds (CaR is best), and all
-   three beat PyVRP on this problem. Learned routes used as starting points for a simulator-scored local search
+   published neural routing methods (POMO+PIP, CaR, NeuOpt). CaR is the best network at every size, as published,
+   and all three beat PyVRP, which does not model the HOS rules and treats windows as hard. Learned routes used as starting points for a simulator-scored local search
    come within 0.1–1.6% of the best known route, about twice as fast as random restarts at 10 and 15 stops.
 6. **On Alcaraz et al.'s own route cost we reach their level.** Scored as late pallets + rest reductions + driving
    extensions on their six routes, one-step rollout over a driver that spends no reductions or extensions averages
@@ -78,7 +135,7 @@ federal truck-parking data.
 | Question | Answer | Evidence |
 |---|---|---|
 | Does lookahead still help once fatigue, crash risk and HOS rules are added? | **Yes**: −1.8 to −13% cost on every held-out real route set, mostly through lower crash risk | §6.7, Table 9 |
-| Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution**: from up to +68% to −9…0% in 5 of 6 settings | §6.7, Table 9 |
+| Does offline RL (PPO) transfer from synthetic to real routes? | **Only with the right training distribution** (and two trip-length inputs): from up to +68% to −9…0% in 5 of 6 settings | §6.7, Table 9 |
 | How close is learning to the optimum on small trips? | **Close**: rollout over the fine-tuned PPO is 0.5% from the no-rules DP reference (fine-tuned PPO alone: 2.2%; before fine-tuning: 8.2%) | §6.2, Table 4 |
 | Can the lookahead be moved into the network? | **Partly**: fine-tuning PPO with look-ahead features gains 2–6%; imitating rollout's choices made it 6–22% worse | §6.3, Table 5 |
 | How far are the US and EU rule-following drivers from the best possible driving? | **11–15% above the no-rules DP reference** (US 11.1%, EU 15.0%; not significantly different, and the windows favour the US driver). Under the same rules, rollout over the fine-tuned PPO recovers about 60% (US) or half (EU) of that gap | §6.2, Table 4 |
@@ -87,7 +144,7 @@ federal truck-parking data.
 | What does our policy do differently, in words? | **Stops sooner and more often**: rests after ~5 h of driving instead of ~9.5 h, plus short naps and extra breaks. Under US rules, "a 30-min break every 2 h of driving" alone gets −2.7%, two thirds of rollout's gain over the same driver; the fine-tuned PPO learned the same habit | §6.5, Tables 7–7b |
 | Does the delivery order matter under HOS rules and crash risk? | **Yes, a lot**: best simple heuristic +22–50% above the optimum | §6.8a, Table 10 |
 | Does crash risk change the best order? | **Rarely**: same order in 60–100% of instances, ≤ 6% cost difference | §6.8a, Table 10 |
-| Which learned routing method works best? | **Learned starts + local search** (0.1–1.6% from the reference); the gain over one-start search is mostly from multiple starts, and learned starts halve the search time at 10 and 15 stops | §6.8b, Table 11, Fig. 4 |
+| Which learned routing method works best? | **Learned starts + local search** (0.1–1.6% from the reference). Four random starts with the same search come almost as close (0.1–2.1%); the learned starts mainly halve the search time at 10 and 15 stops | §6.8b, Table 11, Fig. 4 |
 | How do we compare with Alcaraz et al. on their own route cost? | **At their level**: one-step rollout 0.75 vs. their MCTS rollout 1.11 (simulators differ, so indicative) | §6.7b, Table 9c |
 
 <p align="center">
@@ -142,15 +199,9 @@ What it shows:
 
 The demo's Phase B page runs all of these methods live on any of the held-out instances (below).
 
-### Run the demo
+### The demo in detail
 
-```bash
-python3 -m venv .venv && .venv/bin/pip install numpy scipy pandas gymnasium   # the demo needs only these
-.venv/bin/python demo.py                                                     # opens http://127.0.0.1:8765
-```
-
-`demo.py` starts a small local app in the browser with one page per phase; the tabs at the top switch between
-them. If port 8765 is taken it picks a free one and prints the address.
+Install and start it as in the [Quick start](#quick-start-run-the-demo). Below is what each page does.
 
 #### Phase A: how to drive a given trip
 
@@ -432,8 +483,9 @@ base policy, and gating removes this (§6.2).
 PPO from scratch learns to rest forever.
 
 **Mixed-instance training.** Each PPO episode draws a US training route (40%), a synthetic trip with 2–8
-deliveries (30%), or a long Alcaraz-like trip (30%). The observation adds deliveries left and hours to
-truncation (§6.7).
+deliveries (30%), or a long Alcaraz-like trip (30%). These models also get two extra inputs, the number of
+deliveries left and the hours left before the episode is truncated (34 instead of 32), because the trip fraction
+alone means different things on a 3-stop and a 10-stop trip (§6.7).
 
 ### 4.2 Routing level (choosing the order)
 
@@ -501,8 +553,8 @@ the planned source.
 
 With a fixed "rest every *H* hours" rule and no regulation, the best *H* lies in the interior (8–11 h)
 whenever risk depends on fatigue (`combined`, `fatigue`), and never resting costs 8–16% more. When it does not
-(`night`, `traffic`, `flat`), the best *H* moves to 11–14 h and never resting is within 1% of the best, as it
-should be. The parameters do not push the agent to an extreme, and the accident model changes the answer, so we
+(`night`, `traffic`, `flat`), the best *H* moves to 11–14 h, or to never resting under `flat`, and never resting
+is always within 1% of the best, as it should be. The parameters do not push the agent to an extreme, and the accident model changes the answer, so we
 report results across the model family.
 
 **Table 3.** E1: mean cost (USD) of fixed rest rules without HOS rules, per hazard model (best per row in bold).
@@ -552,7 +604,7 @@ rule of §6.5 added to the reference driver.
 | EU | EU driver (reference) | 3139 | 3.09 | — | +15.0% ± 3.7 |
 
 This run came after fine-tuning (§6.3). A first run on the first 8 of these trips, before fine-tuning, is what
-§6.5–6.2d build on; its numbers agree with Table 4 within their intervals (for example, rollout over PPO was
+§6.4–6.6 build on; its numbers agree with Table 4 within their intervals (for example, rollout over PPO was
 +3.6% ± 1.9 from the DP reference there and is +3.2% ± 0.9 here).
 
 - **The ranking is DP < rollout < PPO < rule-based drivers, and fine-tuning moved PPO most of the way.** Without
@@ -581,7 +633,8 @@ column of Table 4). It approximates from above the no-rules optimum, which is a 
   The US driver is 3.4% ± 3.5 cheaper than the EU driver, which is not significant, and the time windows favour
   it (§7).
 - **Within the same rules, rollout over the fine-tuned PPO closes about 60% (US) or half (EU) of that gap.** The
-  remaining 4–7% is an upper bound on what the regulation itself costs under our risk model.
+  remaining 4–7% bounds what the regulation itself costs under our risk model, up to the 1–2% by which the DP
+  reference exceeds the true no-rules optimum.
 - **DP under the rules.** The rule clocks multiply the DP state space. With clocks snapped to 1 h, US DP needs
   up to 20 M states and 47 min per instance. On the 8 trips of the first run its policy was 1.3 h late on average
   and not distinguishable from rollout (+3.5% ± 9.6), so it is an approximation, not an optimum. It is kept in
@@ -779,10 +832,12 @@ and rollout with 95% CIs over routes.
 | US | +67.6% ± 32.9 | **±0.0%** [−0.3, +0.3] | −1.8% ± 1.7 | +50.0% ± 14.5 | **−7.5%** [−11.7, −2.5] | −13.2% ± 3.2 |
 | EU | +49.1% ± 32.6 | **−2.4%** [−4.4, +0.5] | −4.4% ± 3.0 | +2.0% ± 2.3 | +17.1% [−7.5, +36.5] | −11.1% ± 2.4 |
 
-- **The training distribution was the problem.** With the same algorithm, network and budget (plus two trip-length inputs: stops left and hours to
-  truncation), PPO moves from
-  13–68% worse than the driver in five of six settings (all but EU rules on the Alcaraz routes, +2.0% ± 2.3) to
-  matching or beating it in 5 of 6. Time-outs on US test routes fall from about 20% to 0–2%.
+- **Changing the training distribution fixed most of the transfer failure.** With the same algorithm and budget,
+  training on mixed instances, together with two added trip-length inputs (stops left and hours left before the
+  time limit; 34 inputs instead of 32), moves PPO from 13–68% worse than the driver in five of six settings (all
+  but EU rules on the Alcaraz routes, +2.0% ± 2.3) to matching or beating it in 5 of 6. Time-outs on US test
+  routes fall from about 20% to 0–2%. We did not separate the effect of the two inputs from that of the
+  training distribution.
 - **PPO beats the hand-written policy where there are no rules** (−7.5%, −8.7%), mainly by cutting lateness.
 - **Rollout is still best under regulation** and needs no training. The best PPO seed comes within 1.5 points
   of it (US rules, Alcaraz).
@@ -1021,7 +1076,7 @@ truckrl/
   sim.py           event-based stochastic simulator (pure step function)
   instance.py      synthetic generator, Alcaraz and US route loaders, mixed training sampler
   policies.py      rule-following driver, fixed-H driver, random legal
-  dp.py            exact DP on a discretised model
+  dp.py            DP (backward induction) on a discretised model
   rollout.py       gated one-step rollout with common random numbers
   gym_env.py       Gymnasium env with action masks and observation encoder
   evaluate.py      paired evaluation harness
