@@ -23,3 +23,5 @@ report/*.out
 # smoke tests and empty logs
 results/*_quick.csv
 results/alcaraz_paper_*.log
+# Overleaf upload bundle (rebuild with make_overleaf_zip.sh)
+report/overleaf.zip
