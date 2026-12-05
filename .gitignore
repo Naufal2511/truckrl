@@ -25,3 +25,7 @@ results/*_quick.csv
 results/alcaraz_paper_*.log
 # Overleaf upload bundle (rebuild with make_overleaf_zip.sh)
 report/overleaf.zip
+
+# Report source and bundles are kept out of the repository
+report/
+report.zip

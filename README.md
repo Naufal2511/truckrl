@@ -1096,7 +1096,7 @@ tests/             legality, fatigue dynamics, cost accounting, DP sanity, sampl
 - Wouda, N., Lan, L., Kool, W. (2024). PyVRP: a high-performance VRP solver package. *INFORMS Journal on
   Computing* 36(4):943–955.
 
-The report's full reference list (38 entries) is in [`report/`](report/); further references, with links, are in [docs/related_work.md](docs/related_work.md).
+Further references, with links, are in [docs/related_work.md](docs/related_work.md).
 
 ## Acknowledgements
 
