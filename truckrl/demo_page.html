@@ -74,6 +74,11 @@ button.play { width: 92px; font-weight: 600; background: var(--text-primary); co
 .scrub-knob { position: absolute; top: 5px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px; background: var(--text-primary); pointer-events: none; }
 .scrub-tick { position: absolute; top: 25px; font-size: 10px; color: var(--text-tertiary); transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
 .theme { width: 34px; padding: 0; }
+.tabs { display: flex; gap: 6px; margin-top: 10px; }
+.tabs[hidden] { display: none; }
+.tabs a { font-size: 13px; font-weight: 600; text-decoration: none; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; background: var(--surface-1); }
+.tabs a:hover { color: var(--text-primary); border-color: var(--text-tertiary); }
+.tabs a.on { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
 
 /* intro */
 .intro { padding: 14px 18px; margin-bottom: 16px; display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center; }
@@ -257,6 +262,10 @@ button.run:hover { filter: brightness(1.08); }
       </div>
       <button class="theme" id="theme" title="Switch light / dark" aria-label="Switch light or dark theme">◐</button>
     </div>
+    <nav class="tabs" id="tabs" hidden>
+      <a href="/" class="on" aria-current="page">Phase A · How to drive a trip</a>
+      <a href="/phaseb" id="tab-b">Phase B · Which order to deliver in</a>
+    </nav>
     <div class="controls">
       <button class="play" id="play" aria-label="Play">▶ Play</button>
       <button id="restart" title="Restart (Home)">↺</button>
@@ -871,6 +880,11 @@ function buildScenario() {
       $("busy").classList.add("on"); $("run").disabled = true; setPlaying(false);
     });
     addEventListener("pageshow", () => { $("busy").classList.remove("on"); $("run").disabled = false; });
+    $("tabs").hidden = false;
+    $("tab-b").addEventListener("click", () => {
+      $("busy-text").textContent = "Running every routing method of Phase B on a held-out instance. About 5 seconds.";
+      $("busy").classList.add("on"); setPlaying(false);
+    });
   }
   $("scn-note").innerHTML = notes.join(" ");
 }

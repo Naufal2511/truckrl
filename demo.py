@@ -1,9 +1,17 @@
 #!/usr/bin/env python
-"""Interactive demo: three drivers on the same trip with the same travel-time luck, on a map.
+"""Interactive demo of both phases of the project, as a local web app.
+
+Phase A (http://127.0.0.1:8765/): three drivers on the same trip with the same travel-time luck, on a map.
+Phase B (http://127.0.0.1:8765/phaseb): the planner also chooses the delivery order; every routing method of
+the report (simple rules, PyVRP, local search, the learned POMO+PIP / CaR / NeuOpt networks, learned starts +
+local search, the exact optimum) runs live on a held-out instance, and each order is driven by the US driver.
 
     python demo.py                              # local app at http://127.0.0.1:8765 (opens the browser):
                                                 #   pick a route, the rules, the crash model, the crash cost,
                                                 #   the luck and the number of repeats, then Run
+    python demo.py --phaseb                     # open on the Phase B page (pick 7, 10 or 15 deliveries and
+                                                #   one of 30 held-out instances, then Run)
+    python demo.py --phaseb --n 10 --instance 4 --out phaseb.html   # one Phase B instance as a page, no server
     python demo.py --route us:14 --rules eu     # start from another scenario
     python demo.py --route trip:3               # a held-out synthetic trip (no map: it has no geography)
     python demo.py --out demo.html              # write one scenario as a self-contained page instead (no server)
@@ -483,10 +491,210 @@ def build_data(sc: Scenario, pool: ProcessPoolExecutor | None = None, live: bool
         catalog=catalog())
 
 
-def render(data: dict) -> str:
-    page = (ROOT / "truckrl" / "demo_page.html").read_text()
+def render(data: dict, page: str = "demo_page.html") -> str:
+    html = (ROOT / "truckrl" / page).read_text()
     blob = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
-    return page.replace("__DEMO_DATA__", blob)
+    return html.replace("__DEMO_DATA__", blob)
+
+
+# ------------------------------------------------------------------------------------------ Phase B
+# The planner also chooses the delivery order. Every method of the report's routing benchmark (Table 7) runs
+# live on one of its held-out instances; each order is then driven by the US rule-following driver.
+PB_SIZES = (7, 10, 15)
+PB_INSTANCES = 30                       # held-out instances per size, as in Table 7
+PB_RUNS = 16                            # draws of travel-time luck per order, as in Table 7
+PB_RULES = "us"                         # the routing networks were trained under US rules
+PB_OURS = "POMO+PIP top-4 + LS"
+PB_CONTROL = "4 random starts + LS"
+
+
+@dataclass(frozen=True)
+class PhaseB:
+    n: int = 7
+    instance: int = 29                  # a held-out instance where the methods differ clearly; try any other
+
+    def check(self) -> "PhaseB":
+        if self.n not in PB_SIZES:
+            raise ValueError(f"the number of deliveries must be one of {list(PB_SIZES)}")
+        if not 0 <= self.instance < PB_INSTANCES:
+            raise ValueError(f"instance must be in 0..{PB_INSTANCES - 1}")
+        return self
+
+    def command(self) -> str:
+        return f"python demo.py --phaseb --n {self.n} --instance {self.instance}"
+
+
+def pb_instance(n: int, idx: int):
+    from truckrl.sequencing import make_seq_instance
+    return make_seq_instance(np.random.default_rng([TEST_SEED0, n, idx]), n=n, seed=TEST_SEED0 + 1000 * n + idx,
+                             name=f"test{n}_{idx}")
+
+
+@lru_cache(maxsize=None)
+def pb_nets():
+    from truckrl.seq_methods import load_nets
+    return load_nets(PB_RULES, "numpy")          # numpy port of the trained networks: same routes as PyTorch
+
+
+def pb_job(args) -> dict:
+    """One method on one instance: its order, compute time, the stochastic evaluation of Table 7, and one replay."""
+    import warnings
+    from truckrl.seq_methods import solve
+    from truckrl.seq_tools import stochastic_cost, surrogate_cost
+    n, idx, name = args
+    warnings.filterwarnings("ignore", module="pyvrp")
+    si = pb_instance(n, idx)
+    t0 = time.perf_counter()
+    order = tuple(int(k) for k in solve(name, si, PB_RULES, pb_nets(), idx))
+    secs = time.perf_counter() - t0
+    ev = stochastic_cost(si, order, PB_RULES, runs=PB_RUNS, seed=idx)
+    sim = Simulator(si.to_instance(order), EnvConfig(rules=PB_RULES))
+    tr = trace(sim, RegulationDriver(), np.random.default_rng([idx, 0]))      # = the first of the 16 runs
+    keep = ("t_start", "t_end", "blocks", "stops", "summary")
+    return dict(key=name, order=list(order), seconds=round(secs, 3), cost=ev["cost"], crash=1000 * ev["exp_acc"],
+                late=ev["late_h"], truncated=ev["truncated"], surrogate=surrogate_cost(si, order, PB_RULES),
+                km=round(si.route_km(order)), trace={k: tr[k] for k in keep})
+
+
+@lru_cache(maxsize=None)
+def _pb_bench():
+    import pandas as pd
+    p = RESULTS / f"phaseb_bench_{PB_RULES}.csv"
+    return pd.read_csv(p) if p.exists() else None
+
+
+def pb_report(n: int, idx: int) -> dict | None:
+    """The report's benchmark (results/phaseb_bench_us.csv): averages over the held-out instances of this size,
+    and the report's own run on this instance."""
+    from truckrl.seq_methods import METHODS
+    df = _pb_bench()
+    if df is None or not (df.n == n).any():
+        return None
+    d = df[df.n == n]
+    rows = []
+    for m, g in d.groupby("method"):
+        if m not in METHODS:
+            continue
+        rows.append(dict(key=m, gap=float(100 * g.gap.mean()), gap_median=float(100 * g.gap.median()),
+                         optimal=float(100 * (g.gap < 1e-3).mean()), late=float(g.late_h.mean()),
+                         crash=float(1000 * g.exp_acc.mean()), seconds=float(g.seconds.mean())))
+    rows.sort(key=lambda r: r["gap"])
+    here = d[d.instance == idx]
+    this = {r.method: dict(cost=float(r.cost), gap=float(100 * r.gap), seconds=float(r.seconds)) for r in here.itertuples()}
+    # learned starts vs random starts for the same local search, instance by instance
+    cost = d.pivot(index="instance", columns="method", values="cost")
+    sur = d.pivot(index="instance", columns="method", values="surrogate")
+    h2h, picks = None, {}
+    if PB_OURS in cost and PB_CONTROL in cost:
+        def count(p):
+            x = (p[PB_OURS] - p[PB_CONTROL]) / p[PB_CONTROL] * 100
+            return dict(better=int((x < -0.05).sum()), same=int((x.abs() <= 0.05).sum()), worse=int((x > 0.05).sum()))
+        diff = (cost[PB_OURS] - cost[PB_CONTROL]) / cost[PB_CONTROL] * 100
+        h2h = dict(**count(cost), surrogate=count(sur))
+        picks = dict(learned_best=int(diff.idxmin()), random_best=int(diff.idxmax()),
+                     learned_best_pct=float(-diff.min()), random_best_pct=float(diff.max()))
+    return dict(n=n, instances=int(d.instance.nunique()), rows=rows, this=this, h2h=h2h, picks=picks,
+                best_known=float(here.cost.min()) if len(here) else None,
+                exact=bool((d.method == "optimum").any()))
+
+
+def pb_verdict(rep: dict | None, live: dict, ref_word: str) -> list[str]:
+    """The answer to 'is learning better?', in sentences, from the report's averages and this instance."""
+    out = []
+    if rep:
+        R = {r["key"]: r for r in rep["rows"]}
+        n_inst = rep["instances"]
+        ours, ctrl = R.get(PB_OURS), R.get(PB_CONTROL)
+        best_alone = min((r for k, r in R.items() if k in ("1: POMO+PIP", "2: CaR", "3: NeuOpt-lite")), key=lambda r: r["gap"])
+        rank = [r["key"] for r in rep["rows"] if r["key"] != "optimum"].index(PB_OURS) + 1 if ours else None
+        ref = "the optimum" if rep["exact"] else "the best route any method found"
+        if ours:
+            out.append(f"<b>Learned starts + local search</b> is {'the best method' if rank == 1 else f'number {rank}'} at this size: "
+                       f"<b>{ours['gap']:.2f}%</b> above {ref} on average over the {n_inst} held-out instances, "
+                       f"and exactly optimal on {ours['optimal']:.0f}% of them.")
+        simple = [R[k] for k in ("window_order", "PyVRP (HGS, 1 s)") if k in R]
+        if ours and simple:
+            out.append("It is far better than a dispatcher's rule and a classic solver: earliest window first is "
+                       f"{R['window_order']['gap']:.0f}% above" + (f", PyVRP {R['PyVRP (HGS, 1 s)']['gap']:.0f}% above" if 'PyVRP (HGS, 1 s)' in R else "") + ".")
+        if ours and ctrl:
+            speed = ctrl["seconds"] / ours["seconds"] if ours["seconds"] > 0 else float("nan")
+            out.append(f"Against the <b>same local search from 4 random starts</b> ({ctrl['gap']:.2f}%), the quality is about the same; "
+                       f"the learned starts get there in {ours['seconds']:.1f} s instead of {ctrl['seconds']:.1f} s "
+                       f"({speed:.1f}× faster). That is the honest size of the gain from learning.")
+            h = rep.get("h2h")
+            if h:
+                hs = h["surrogate"]
+                out.append(f"Instance by instance, on the stochastic cost of these tables, learned starts found a cheaper route than "
+                           f"random starts on {h['better']} of {n_inst}, the same on {h['same']} and a dearer one on {h['worse']} "
+                           f"(on the deterministic surrogate cost the search optimises: {hs['better']}, {hs['same']} and {hs['worse']}). "
+                           f"So the difference in quality is not robust; the time saving is.")
+        out.append(f"The networks on their own, without search, are not enough: the best of them ({method_short(best_alone['key'])}) is "
+                   f"{best_alone['gap']:.1f}% above. They beat PyVRP and the simple rules, not search.")
+    L = {m["key"]: m for m in live}
+    if PB_OURS in L and "window_order" in L:
+        o, w = L[PB_OURS], L["window_order"]
+        s = (f"On this instance: learned starts + local search is {o['gap']:+.2f}% from {ref_word} "
+             f"in {o['seconds']:.2f} s; earliest window first is {w['gap']:+.1f}%")
+        if PB_CONTROL in L:
+            c = L[PB_CONTROL]
+            s += f"; random starts + local search {c['gap']:+.2f}% in {c['seconds']:.2f} s"
+        out.append(s + ".")
+    return out
+
+
+def method_short(key: str) -> str:
+    from truckrl.seq_methods import METHODS
+    return METHODS[key][1].replace(" (learned)", "").replace(" (ours)", "") if key in METHODS else key
+
+
+def _log(*args) -> None:
+    print(*args, flush=True)
+
+
+def build_phaseb(pb: PhaseB, pool: ProcessPoolExecutor | None = None, live: bool = False, log=_log) -> dict:
+    from truckrl.seq_methods import GROUPS, METHODS, have_pyvrp, method_names
+    t0 = time.time()
+    n, idx = pb.n, pb.instance
+    si = pb_instance(n, idx)
+    names = method_names(n)
+    slow_first = ["optimum", PB_CONTROL, PB_OURS, "CaR + LS", "window_order+LS", "PyVRP (HGS, 1 s)"]
+    names.sort(key=lambda m: slow_first.index(m) if m in slow_first else len(slow_first))
+    log(f"Phase B: held-out instance {idx} with {n} deliveries | {RULE_LABEL[PB_RULES]} | {len(names)} methods")
+    jobs = [(n, idx, m) for m in names]
+    res = list(pool.map(pb_job, jobs)) if pool else [pb_job(j) for j in jobs]
+    rep = pb_report(n, idx)
+    live_best = min(r["cost"] for r in res)
+    opt = next((r for r in res if r["key"] == "optimum"), None)
+    if opt:
+        ref_cost, ref_word = opt["cost"], "the optimum"
+    else:
+        ref_cost = min(live_best, rep["best_known"]) if rep and rep["best_known"] else live_best
+        ref_word = "the best route known"
+    for r in res:
+        g, label, desc = METHODS[r["key"]]
+        r.update(group=g, group_label=GROUPS[g], label=label, desc=desc, ours=g == "hybrid",
+                 gap=100 * (r["cost"] / ref_cost - 1), report=(rep or {}).get("this", {}).get(r["key"]))
+    res.sort(key=lambda r: r["cost"])
+    for r in res:
+        log(f"  {r['label']:38s} cost ${r['cost']:>8,.0f}   {r['gap']:+7.2f}% vs {ref_word}   {r['seconds']:6.2f} s   "
+            f"order {'-'.join(map(str, r['order']))}")
+    if rep:
+        for row in rep["rows"]:
+            g, label, _ = METHODS[row["key"]]
+            row.update(label=label, group=g, ours=g == "hybrid")
+    stops = [dict(id=k, x=float(si.xy[k][0]), y=float(si.xy[k][1]), open=si.tw[k][0],
+                  close=si.tw[k][1] if math.isfinite(si.tw[k][1]) else None, service=si.service[k]) for k in range(n + 1)]
+    cfg = EnvConfig(rules=PB_RULES)
+    perms = math.factorial(n)
+    return dict(
+        meta=dict(n=n, instance=idx, rules=PB_RULES, rules_label=RULE_LABEL[PB_RULES], live=live, runs=PB_RUNS,
+                  seconds=round(time.time() - t0, 1), command=pb.command(), side_km=1400, departure=si.departure,
+                  night_start=cfg.night_start, night_end=cfg.night_end, crash_cost=cfg.costs.accident,
+                  time_cost=cfg.costs.time_per_hour, km_cost=cfg.costs.per_km,
+                  late_cost=[cfg.costs.late_fixed, cfg.costs.late_per_hour], perms=perms, ref_word=ref_word,
+                  ref_cost=ref_cost, pyvrp=have_pyvrp(), backend=pb_nets().backend),
+        stops=stops, methods=res, report=rep, verdict=pb_verdict(rep, res, ref_word), groups=GROUPS,
+        catalog=dict(sizes=list(PB_SIZES), instances=PB_INSTANCES))
 
 
 # ------------------------------------------------------------------------------------------ local app
@@ -500,18 +708,27 @@ def scenario_from_query(q: dict, base: Scenario) -> Scenario:
         raise ValueError(str(e)) from None
 
 
-def serve(sc0: Scenario, port: int, workers: int, open_browser: bool) -> None:
+def phaseb_from_query(q: dict, base: PhaseB) -> PhaseB:
+    try:
+        n = int(q["n"][0]) if q.get("n") and q["n"][0] != "" else base.n
+        i = int(q["instance"][0]) if q.get("instance") and q["instance"][0] != "" else base.instance
+        return PhaseB(n=n, instance=i).check()
+    except (TypeError, ValueError) as e:
+        raise ValueError(str(e)) from None
+
+
+def serve(sc0: Scenario, pb0: PhaseB, phaseb_first: bool, port: int, workers: int, open_browser: bool) -> None:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
     pool = ProcessPoolExecutor(workers) if workers > 1 else None
-    cache: dict[Scenario, dict] = {}
-    lock = threading.Lock()
+    cache: dict = {}
+    locks = {Scenario: threading.Lock(), PhaseB: threading.Lock()}
 
-    def get(sc: Scenario) -> dict:
-        with lock:                       # one scenario at a time: each one already uses every worker
+    def get(sc) -> dict:
+        with locks[type(sc)]:            # one scenario at a time: each one already uses every worker
             if sc not in cache:
-                cache[sc] = build_data(sc, pool, live=True)
+                cache[sc] = build_phaseb(sc, pool, live=True) if isinstance(sc, PhaseB) else build_data(sc, pool, live=True)
                 if len(cache) > 32:
                     cache.pop(next(iter(cache)))
             return cache[sc]
@@ -532,10 +749,12 @@ def serve(sc0: Scenario, port: int, workers: int, open_browser: bool) -> None:
                 self.send_response(204)
                 self.end_headers()
                 return
-            if u.path not in ("/", "/index.html", "/api/run"):
+            phaseb = u.path in ("/phaseb", "/api/phaseb")
+            if u.path not in ("/", "/index.html", "/api/run") and not phaseb:
                 return self._send(404, "not found", "text/plain")
             try:
-                sc = scenario_from_query(parse_qs(u.query), sc0)
+                q = parse_qs(u.query)
+                sc = phaseb_from_query(q, pb0) if phaseb else scenario_from_query(q, sc0)
             except ValueError as e:
                 return self._send(400, f"bad request: {e}", "text/plain")
             try:
@@ -543,9 +762,9 @@ def serve(sc0: Scenario, port: int, workers: int, open_browser: bool) -> None:
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
                 return self._send(500, "the simulation failed: see the terminal", "text/plain")
-            if u.path == "/api/run":
+            if u.path.startswith("/api/"):
                 return self._send(200, json.dumps(data), "application/json")
-            return self._send(200, render(data), "text/html")
+            return self._send(200, render(data, "demo_phaseb.html" if phaseb else "demo_page.html"), "text/html")
 
         def log_message(self, *args):
             pass
@@ -556,10 +775,14 @@ def serve(sc0: Scenario, port: int, workers: int, open_browser: bool) -> None:
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     url = f"http://127.0.0.1:{httpd.server_port}/"
     print("preparing the first scenario ...", flush=True)
-    get(sc0)
-    print(f"\ndemo running at {url}  (Ctrl+C to stop)\n", flush=True)
+    first, other = (pb0, sc0) if phaseb_first else (sc0, pb0)
+    get(first)
+    print(f"\ndemo running at {url}  (Ctrl+C to stop)\n"
+          f"  Phase A, how to drive a given trip:      {url}\n"
+          f"  Phase B, which order to deliver in:      {url}phaseb\n", flush=True)
+    threading.Thread(target=lambda: get(other), daemon=True).start()     # warm the other page
     if open_browser:
-        webbrowser.open(url)
+        webbrowser.open(url + ("phaseb" if phaseb_first else ""))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -586,23 +809,28 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--out", default=None, help="write a self-contained page for this scenario instead of serving")
     ap.add_argument("--no-open", action="store_true", help="do not open the page in a browser")
+    g = ap.add_argument_group("Phase B (the planner also chooses the delivery order)")
+    g.add_argument("--phaseb", action="store_true", help="open the Phase B page (with --out: write it)")
+    g.add_argument("--n", type=int, default=PhaseB.n, choices=PB_SIZES, help="deliveries (default 7: exact optimum known)")
+    g.add_argument("--instance", type=int, default=PhaseB.instance, help=f"held-out instance 0..{PB_INSTANCES - 1}")
     a = ap.parse_args()
     route = a.route or (f"trip:{a.trip}" if a.trip is not None else d.route)
     try:
         sc = Scenario(route=route, rules=a.rules, hazard=a.hazard, crash=a.crash, seed=a.seed, runs=a.runs).check()
+        pb = PhaseB(n=a.n, instance=a.instance).check()
     except ValueError as e:
         raise SystemExit(str(e)) from None
 
     if a.out is None:
-        return serve(sc, a.port, a.workers, not a.no_open)
+        return serve(sc, pb, a.phaseb, a.port, a.workers, not a.no_open)
     pool = ProcessPoolExecutor(a.workers) if a.workers > 1 else None
     try:
-        data = build_data(sc, pool)
+        data = build_phaseb(pb, pool) if a.phaseb else build_data(sc, pool)
     finally:
         if pool:
             pool.shutdown()
     out = Path(a.out).resolve()
-    out.write_text(render(data))
+    out.write_text(render(data, "demo_phaseb.html" if a.phaseb else "demo_page.html"))
     print(f"wrote {out}")
     if not a.no_open:
         webbrowser.open(out.as_uri())

@@ -6,6 +6,7 @@
 learning for decision-making in long distance routes", Transportation Research Part E 164:102790.*
 
 [Abstract](#abstract) · [What we add](#what-we-add-to-alcaraz-et-al-2022) · [Results at a glance](#results-at-a-glance) ·
+[Phase B in short](#phase-b-in-short-choosing-the-delivery-order) · [Run the demo](#run-the-demo) ·
 [Method](#3-problem-formulation) · [Experiments](#6-results) · [Trip replay](#interactive-trip-replay) ·
 [Reproduce](#8-reproducibility) · [Citation](#citation)
 
@@ -95,6 +96,52 @@ federal truck-parking data.
   lookahead policies move down: much lower risk for at most about an hour more on the road.</em>
 </p>
 
+### Phase B in short: choosing the delivery order
+
+Phase A keeps the order of the deliveries fixed and asks how to drive it. In Phase B the planner also chooses
+the **order**. With hours-of-service rules, fatigue, crash risk and soft delivery windows, this is a stochastic
+travelling-salesman problem with time windows, and it is NP-hard: 5,040 possible orders for 7 stops,
+3.6 million for 10 and 1.3 trillion for 15. We split it into two levels. A routing method picks the order;
+Phase A's rule-following driver drives it; the trip is scored on the same USD cost as in Phase A
+(time + distance + lateness + expected crash cost). What we did:
+
+1. **Checked first that the order is worth learning (go/no-go, §6.5).** We tried every order on 20 random
+   instances with 6 and 7 stops, under no, US and EU rules. The order matters a great deal: the best simple
+   heuristic, visiting the stops by window opening, is 22–50% more expensive than the best order. Crash risk,
+   however, rarely changes which order is best: the same order in 60–100% of instances, at most 6% apart. Risk
+   is decided by *how* a route is driven, not by the order. So we framed Phase B as learning to order deliveries
+   under hours-of-service rules and uncertainty, not as risk-aware routing.
+2. **Built compact versions of the three strongest published neural routing methods (§4.2).** These are
+   POMO + PIP (an attention network that builds the route stop by stop, with a mask that hides stops that would
+   make a window unreachable), CaR (construct, then refine with a second network) and NeuOpt-lite (a network that
+   picks improving moves). Each was trained on random instances with 6–10 stops (about 8,000 instances, under
+   10 minutes on a CPU). We also built a hybrid: the network's best routes as starting points for a local
+   search scored by the simulator.
+3. **Benchmarked them on 30 held-out instances per size (§6.6, Table 7)** against the exact optimum (7 stops),
+   simple rules, local search, rollout and PyVRP, a state-of-the-art vehicle-routing solver. Every route is
+   re-scored by the full stochastic simulator.
+
+| Mean gap to the optimum (7 stops) or the best known route | 7 stops | 10 stops | 15 stops | s (15 stops) |
+|---|---|---|---|---:|
+| Earliest window first (a dispatcher's rule) | +43% | +59% | +116% | 0.0 |
+| PyVRP (1 s) | +12% | +29% | +50% | 1.0 |
+| Best network on its own (CaR) | +2.8% | +9.7% | +21.9% | 1.7 |
+| 4 random starts + local search | +0.1% | +0.4% | +2.1% | 14.7 |
+| **Learned starts + local search (ours)** | **+0.1%** | **+0.3%** | **+1.6%** | **6.4** |
+
+What it shows:
+- **Learned starts + local search is the best method at every size**, far ahead of the dispatcher's rule and
+  of PyVRP. PyVRP is at a disadvantage here, though: it does not model the hours-of-service rules and treats the
+  windows as hard.
+- **Most of that comes from the search, not the network.** The same search from four random orders is almost as
+  good. What the learned starts add is **speed**: about twice as fast at 10 and 15 stops. Instance by instance,
+  which of the two finds the cheaper route varies, so the difference in quality is not robust; the time saving is.
+- **The networks alone are not enough.** CaR is the best of the three at every size, as in the literature. They
+  beat PyVRP and the simple rules but fall behind search, more so at 15 stops, beyond the sizes they were
+  trained on.
+
+The demo's Phase B page runs all of these methods live on any of the held-out instances (below).
+
 ### Run the demo
 
 ```bash
@@ -102,7 +149,12 @@ python3 -m venv .venv && .venv/bin/pip install numpy scipy pandas gymnasium   # 
 .venv/bin/python demo.py                                                     # opens http://127.0.0.1:8765
 ```
 
-`demo.py` starts a small local app in the browser. Three drivers do the same trip with the same random travel
+`demo.py` starts a small local app in the browser with one page per phase; the tabs at the top switch between
+them. If port 8765 is taken it picks a free one and prints the address.
+
+#### Phase A: how to drive a given trip
+
+Three drivers do the same trip with the same random travel
 and unloading times: the rule-following driver, our PPO policy and our rollout planner. On a US freight route
 they drive on an OpenStreetMap map along the real roads, with the rest areas where they can stop. A timeline
 shows what each one is doing, with its fatigue, crash risk and cost so far, plus charts and an hour-by-hour
@@ -131,6 +183,43 @@ The map tiles need an internet connection; everything else runs offline. Other w
 .venv/bin/python demo.py --route trip:3 --rules none               # a synthetic trip (no map)
 .venv/bin/python demo.py --out demo.html                           # one scenario as a self-contained page, no server
 .venv/bin/python demo.py --help                                    # all options
+```
+
+#### Phase B: which order to deliver in
+
+Open the **Phase B** tab, or start on it:
+
+```bash
+.venv/bin/python demo.py --phaseb                                  # opens http://127.0.0.1:8765/phaseb
+```
+
+Pick the number of deliveries (7, 10 or 15) and one of the 30 held-out instances of Table 7, then press
+**Run**. Every routing method of §6.6 runs live on that instance:
+- the simple rules;
+- local search and rollout;
+- PyVRP, if it is installed;
+- the three networks;
+- the two learned-start hybrids;
+- for 7 stops, the exact optimum found by trying every order.
+
+The rule-following driver then drives each chosen order 16 times, with the same random travel times for every
+order. The page shows:
+- a short answer to "is learning better?";
+- a small map of every method's route;
+- each route's gap to the optimum, next to the report's average over the 30 instances;
+- a timeline of each order, showing when each customer is served and which deliveries are late;
+- all the numbers, with a column that checks each against the report's own run on the same instance;
+- Table 7 for that size.
+
+A run takes about 3 s for 7 stops and 10–20 s for 15. The networks run from numpy copies of the trained
+models (`models/phaseb_*_us.npz`), so no PyTorch is needed; they build the same routes as the PyTorch models.
+PyVRP is optional (`pip install pyvrp`). Every method without randomness reproduces the report's run exactly.
+NeuOpt-lite samples its moves and PyVRP stops after 1 second, so their routes can differ between runs.
+
+```bash
+.venv/bin/python demo.py --phaseb --n 15 --instance 11                       # random starts get stuck here, learned starts do not
+.venv/bin/python demo.py --phaseb --n 10 --instance 4 --out phaseb.html      # one instance as a self-contained page, no server
+.venv/bin/python scripts/phaseb_bench.py --sizes 7 --instances 30 --backend numpy --out my_bench.csv   # rerun Table 7 for 7 stops, no PyTorch
 ```
 
 ### Interactive trip replay
@@ -823,13 +912,13 @@ git clone --depth 1 https://github.com/jjalcaraz-upct/mbrl-route external/mbrl-r
 | Mixed PPO (Table 4) | `scripts/train_ppo.py --rules $r --instances mixed --seed $s`; `scripts/eval_us_routes.py --split test --rollout --ppo-tag _mixed --seeds 0,1,2` (and `--source alcaraz`) |
 | EU fixes (Table 5) | `train_ppo.py --rules eu --instances mixed --mix us=0.3,synth=0.2,long=0.5 --tag _mixlong`; `train_ppo.py --rules eu --instances mixed --mask-dead-rest --tag _maskrest` |
 | Go/no-go (Table 6) | `scripts/phaseb_gonogo.py --n 7 --instances 20 --runs 8 --tw-width 12,36` |
-| Routing benchmark (Table 7, Fig. 3) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py --sizes 7,10,15 --instances 30`; `scripts/plot_phaseb.py` |
+| Routing benchmark (Table 7, Fig. 3) | `scripts/phaseb_train.py --stage construct`, then `--stage improve-shared`, `--stage improve-own`; `scripts/phaseb_bench.py --sizes 7,10,15 --instances 30`; `scripts/plot_phaseb.py`. Without training or PyTorch, `phaseb_bench.py --backend numpy` uses the committed networks in `models/phaseb_*_us.npz` |
 | Head-to-head with Alcaraz et al. (Table 8) | `scripts/compare_alcaraz.py --runs 200 --objective paper`; `--objective usd` for the USD-trained policies |
 | Paired differences | `scripts/paired.py <eval.csv>` |
 | Fine-tuned PPO (Table 2b) | `scripts/finetune_ppo.py --rules $r` (learning-rate sweep, the best checkpoint on validation trips; about 10 min per rule set) |
 | Imitation of rollout, negative result (Table 2b) | `scripts/distill.py --rules $r` (`--loss ce` for the unweighted ablation) |
 | E2 on 32 trips (Table 2, Fig. 1) | `scripts/eval_improved.py` (about 1 h on 6 cores); `scripts/tables.py` prints Tables 2–5 with CIs over trips or routes; `scripts/plot_results.py` redraws Fig. 1 |
-| Demo models | the actor weights in `models/*.npz` come from `FastPolicy(model).save(...)` (`truckrl/gym_env.py`) |
+| Demo models | the PPO actor weights in `models/ppo_*.npz` come from `FastPolicy(model).save(...)` (`truckrl/gym_env.py`); the Phase B networks in `models/phaseb_*_us.npz` from `scripts/export_phaseb_numpy.py`, which also checks that numpy and PyTorch build the same routes |
 | Road shapes for the demo map | `scripts/build_route_geometry.py` (from the cached OSRM responses in `data/raw/osrm_cache/`) |
 | [Trip replay](#interactive-trip-replay) (interactive) | `scripts/export_traces.py`, then `python3 -m http.server 8000 -d results` and open [`trip_replay.html`](results/trip_replay.html) |
 
@@ -853,10 +942,13 @@ truckrl/
   evaluate.py      paired evaluation harness
   sequencing.py    Phase B instances: any visiting order -> a fixed-order instance
   seq_tools.py     surrogate cost, HOS clock, routing baselines, PyVRP baseline
-  seq_models.py    C1 POMO+PIP, C2 CaR, C3 NeuOpt-lite
+  seq_models.py    C1 POMO+PIP, C2 CaR, C3 NeuOpt-lite (PyTorch, for training)
+  seq_numpy.py     the same networks in numpy (demo and benchmark without PyTorch)
+  seq_features.py  their input features and route moves, shared by both
+  seq_methods.py   every routing method of Table 7 by name (benchmark and demo)
 scripts/           training, evaluation, experiments, data building (see 8.2)
-demo.py            interactive demo (local app; truckrl/demo_page.html is its page)
-models/            actor weights of the trained PPO policies used by the demo (numpy .npz)
+demo.py            interactive demo (local app; pages truckrl/demo_page.html for Phase A, demo_phaseb.html for Phase B)
+models/            trained weights used by the demo (numpy .npz): PPO policies and the Phase B routing networks
 data/us_routes.json  the 60 US routes
 data/us_routes_geometry.json  their road shapes (OpenStreetMap via OSRM), for the demo map
 docs/              annotated related work

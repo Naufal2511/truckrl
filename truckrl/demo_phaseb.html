@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>truckrl demo, Phase B: which order to deliver in</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f5f6f8; --surface-1: #ffffff; --surface-2: #eef0f3; --border: #e1e4e8; --grid: #e8eaed;
+  --text-primary: #191919; --text-secondary: #5c636d; --text-tertiary: #868d96;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+  --g-exact: #7a5ad8; --g-simple: #b08400; --g-search: var(--series-2); --g-learned: var(--series-1); --g-hybrid: var(--series-3);
+  --act-rest: #4a5260; --act-break: #9aa1ab; --act-work: #c9ced5; --act-wait: #e4e7eb; --act-crash: #dc3c3d;
+  --night: rgba(40, 52, 120, 0.085);
+  --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --warning-text: #8a5a00; --critical: #dc3c3d; --critical-text: #b42324;
+  --track: #d5d9df; --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface-0: #111214; --surface-1: #191919; --surface-2: #232427; --border: #2e3034; --grid: #2a2c30;
+    --text-primary: #efefef; --text-secondary: #a4a9b1; --text-tertiary: #7b818a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+    --g-exact: #a18bf0; --g-simple: #d6a62a;
+    --act-rest: #b3bac4; --act-break: #737a85; --act-work: #4b515a; --act-wait: #303338; --act-crash: #eb6263;
+    --night: rgba(140, 160, 255, 0.075);
+    --good-text: #4cd264; --warning-text: #fbb315; --critical-text: #ff7b7c; --track: #3a3d42; --shadow: 0 1px 2px rgba(0,0,0,.4);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #111214; --surface-1: #191919; --surface-2: #232427; --border: #2e3034; --grid: #2a2c30;
+  --text-primary: #efefef; --text-secondary: #a4a9b1; --text-tertiary: #7b818a;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  --g-exact: #a18bf0; --g-simple: #d6a62a;
+  --act-rest: #b3bac4; --act-break: #737a85; --act-work: #4b515a; --act-wait: #303338; --act-crash: #eb6263;
+  --night: rgba(140, 160, 255, 0.075);
+  --good-text: #4cd264; --warning-text: #fbb315; --critical-text: #ff7b7c; --track: #3a3d42; --shadow: 0 1px 2px rgba(0,0,0,.4);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px 48px; }
+h1 { font-size: 22px; line-height: 1.25; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 0 0 2px; font-weight: 650; }
+.sub { color: var(--text-secondary); } .small { font-size: 12px; } .num { font-variant-numeric: tabular-nums; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 14px 18px; margin-bottom: 12px; }
+header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--surface-0) 92%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); margin: 0 -20px 16px; padding: 14px 20px 12px; }
+.title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.trip-line { margin-top: 3px; color: var(--text-secondary); font-size: 13px; }
+.tabs { display: flex; gap: 6px; margin-top: 10px; }
+.tabs[hidden] { display: none; }
+.tabs a { font-size: 13px; font-weight: 600; text-decoration: none; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; background: var(--surface-1); }
+.tabs a:hover { color: var(--text-primary); border-color: var(--text-tertiary); }
+.tabs a.on { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+button, select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; height: 34px; padding: 0 12px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--text-tertiary); }
+button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.theme { width: 34px; padding: 0; }
+.scenario form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.fld { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fld > span:first-child { font-size: 11px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.seedrow { display: flex; gap: 4px; } .seedrow button { width: 34px; padding: 0; font-size: 17px; }
+button.run { font-weight: 650; background: var(--series-1); border-color: var(--series-1); color: #fff; padding: 0 18px; }
+button.run:hover { filter: brightness(1.08); }
+.scenario :disabled { opacity: .6; cursor: not-allowed; }
+.scn-note { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+.scn-note:empty { display: none; }
+.scn-note a { color: var(--series-1); }
+.intro { display: flex; flex-direction: column; gap: 10px; }
+.intro p { margin: 0; color: var(--text-secondary); max-width: 980px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 12px; color: var(--text-secondary); }
+.legend .k { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.verdict h2 { margin-bottom: 6px; }
+.verdict .short { font-size: 15px; margin: 0 0 8px; }
+.verdict ul { margin: 0; padding-left: 20px; color: var(--text-secondary); }
+.verdict li { margin: 3px 0; } .verdict li b { color: var(--text-primary); }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+/* route maps */
+.maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.pm { border: 1px solid var(--border); border-radius: 10px; padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.pm.ours { border-color: color-mix(in srgb, var(--g-hybrid) 70%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--g-hybrid) 45%, transparent); }
+.pm-head { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; }
+.rank { font-size: 11px; font-weight: 700; color: var(--text-tertiary); border: 1px solid var(--border); border-radius: 999px; min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
+.pm-title { font-weight: 650; font-size: 13px; line-height: 1.25; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.pm-kind { font-size: 11.5px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.pm-kind .sw { width: 9px; height: 9px; border-radius: 50%; }
+.pm-gap { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.2; }
+.pm-gap small { display: block; font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); }
+.good { color: var(--good-text); } .warn { color: var(--warning-text); } .bad { color: var(--critical-text); }
+.ours-tag { font-size: 9.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
+.pmap { width: 100%; height: auto; display: block; }
+.pmap .bg { fill: var(--surface-2); }
+.pmap .seg { stroke-width: 2.2; stroke-linecap: round; fill: none; }
+.pmap .arr { stroke: none; }
+.pmap .stop { fill: var(--surface-1); stroke: var(--text-tertiary); stroke-width: 1.5; cursor: default; }
+.pmap .stop.late { fill: color-mix(in srgb, var(--critical) 16%, var(--surface-1)); stroke: var(--critical); stroke-width: 2; }
+.pmap .sid { font-size: 10px; font-weight: 700; fill: var(--text-primary); pointer-events: none; }
+.pmap .depot { fill: var(--text-primary); }
+.pmap .did { font-size: 9.5px; font-weight: 800; fill: var(--surface-1); pointer-events: none; }
+.pm-foot { font-size: 12px; color: var(--text-secondary); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pm-foot b { color: var(--text-primary); font-weight: 650; }
+.pm-order { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-tertiary); word-break: break-word; }
+/* charts */
+.chart { width: 100%; position: relative; }
+.chart svg { display: block; overflow: visible; }
+.axis text, .tick text { font-size: 11px; fill: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.nightband { fill: var(--night); }
+.rowlabel { font-size: 12px; font-weight: 600; fill: var(--text-primary); }
+.rowsub { font-size: 11px; fill: var(--text-tertiary); }
+.blk { stroke: var(--surface-1); stroke-width: .8; }
+.win-rect { fill: color-mix(in srgb, var(--good) 14%, transparent); stroke: color-mix(in srgb, var(--good) 55%, transparent); stroke-width: 1; }
+.visit { fill: var(--surface-1); stroke: var(--text-secondary); stroke-width: 1.3; }
+.visit.late { stroke: var(--critical); stroke-width: 2; fill: color-mix(in srgb, var(--critical) 16%, var(--surface-1)); }
+.vid { font-size: 9px; font-weight: 700; fill: var(--text-primary); pointer-events: none; }
+.tooltip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.14); padding: 8px 10px; font-size: 12px; min-width: 170px; display: none; }
+.tooltip .tt-title { font-weight: 650; margin-bottom: 4px; }
+.tooltip .row { display: flex; gap: 10px; justify-content: space-between; }
+.tooltip .row span { color: var(--text-secondary); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: right; padding: 6px 9px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child, td.l, th.l { text-align: left; }
+th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-tertiary); font-weight: 600; }
+tr.our-row td { font-weight: 650; }
+td .sw { width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.tbl-wrap { overflow-x: auto; }
+.mono { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.note { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
+footer { color: var(--text-tertiary); font-size: 12px; margin-top: 20px; }
+footer p { margin: 4px 0; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+.busy { position: fixed; inset: 0; z-index: 2000; display: none; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--surface-0) 55%, transparent); backdrop-filter: blur(2px); }
+.busy.on { display: flex; }
+.busy .box { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.18);
+  padding: 18px 22px; display: flex; gap: 14px; align-items: center; max-width: 460px; }
+.spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--surface-2); border-top-color: var(--series-1); animation: spin 0.9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="title-row">
+      <div>
+        <h1>Which order to deliver in? Learned routing against search and simple rules</h1>
+        <div class="trip-line" id="trip-line"></div>
+      </div>
+      <button class="theme" id="theme" title="Switch light / dark" aria-label="Switch light or dark theme">◐</button>
+    </div>
+    <nav class="tabs" id="tabs" hidden>
+      <a href="/" id="tab-a">Phase A · How to drive a trip</a>
+      <a href="/phaseb" class="on" aria-current="page">Phase B · Which order to deliver in</a>
+    </nav>
+  </header>
+
+  <section class="card scenario" aria-label="Instance">
+    <form id="scn" method="get" action="/phaseb">
+      <label class="fld"><span>Deliveries</span><select name="n" id="f-n"></select></label>
+      <div class="fld"><span>Held-out instance</span><span class="seedrow"><select name="instance" id="f-inst"></select><button type="button" id="dice" title="Another instance" aria-label="Pick a random instance">⚄</button></span></div>
+      <button type="submit" class="run" id="run">Run</button>
+    </form>
+    <div class="scn-note" id="scn-note"></div>
+  </section>
+
+  <section class="card intro">
+    <p id="intro"></p>
+    <div class="legend" id="group-legend"></div>
+  </section>
+
+  <section class="card verdict">
+    <h2>Is learning better?</h2>
+    <p class="short" id="short"></p>
+    <ul id="verdict"></ul>
+  </section>
+
+  <section class="card">
+    <div class="chart-head">
+      <div><h2>The order each method picks</h2><div class="sub small" id="maps-sub"></div></div>
+    </div>
+    <div class="maps" id="maps"></div>
+  </section>
+
+  <section class="card">
+    <div class="chart-head">
+      <div><h2 id="gap-title"></h2><div class="sub small" id="gap-sub"></div></div>
+      <div class="legend" id="gap-legend"></div>
+    </div>
+    <div class="chart" id="chart-gap"></div>
+  </section>
+
+  <section class="card">
+    <div class="chart-head">
+      <div><h2>Driving each order</h2><div class="sub small">The US rule-following driver drives every order with the same draw of travel-time luck. Top: the delivery windows. Circles: when each customer is served (red: late). Shaded: night. Hover for details.</div></div>
+      <div class="legend" id="act-legend"></div>
+    </div>
+    <div class="chart" id="chart-gantt"></div>
+  </section>
+
+  <section class="card">
+    <h2>All numbers for this instance</h2>
+    <div class="sub small" id="table-sub"></div>
+    <div class="tbl-wrap" id="table"></div>
+    <div class="note" id="table-note"></div>
+  </section>
+
+  <section class="card" id="report-card" hidden>
+    <h2 id="report-title"></h2>
+    <div class="sub small" id="report-sub"></div>
+    <div class="tbl-wrap" id="report"></div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+<div class="tooltip" id="tooltip"></div>
+<div class="busy" id="busy" role="status" aria-live="polite"><div class="box"><div class="spin"></div><div><b>Simulating…</b><div class="sub small" id="busy-text"></div></div></div></div>
+
+<script type="application/json" id="demo-data">__DEMO_DATA__</script>
+<script>
+(() => {
+"use strict";
+try { const th = localStorage.getItem("truckrl-theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) { /* no storage */ }
+const D = JSON.parse(document.getElementById("demo-data").textContent);
+const M = D.meta, S = D.stops, MS = D.methods, R = D.report;
+const KIND = ["Driving", "Unloading", "Waiting for the window", "Break", "Rest", "Crash: stopped"];
+const ACT_VAR = [null, "--act-work", "--act-wait", "--act-break", "--act-rest", "--act-crash"];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const gcol = g => `var(--g-${g})`;
+const money = v => "$" + Math.round(v).toLocaleString("en-US");
+const fmtH = h => { const m = Math.round(h * 60); return m < 60 ? `${m} min` : (m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`); };
+function fmtClock(t, short) {
+  const day = Math.floor(t / 24) + 1, h = ((t % 24) + 24) % 24; let hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  if (mm === 60) { hh += 1; mm = 0; }
+  const hm = `${String(hh % 24).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  return short ? `D${day} ${hm}` : `Day ${day} · ${hm}`;
+}
+const winText = st => st.close == null ? "open" : `${fmtClock(st.open, true)} – ${fmtClock(st.close, true)}`;
+const isOpt = g => Math.abs(g) < 0.05;
+const refShort = M.n <= 8 ? "optimal" : "best known";
+const gapText = g => isOpt(g) ? refShort : `${g > 0 ? "+" : ""}${g.toFixed(g < 10 ? 1 : 0)}%`;
+const gapCls = g => g < 0.5 ? "good" : g < 10 ? "warn" : "bad";
+function bigNum(v) {
+  if (v >= 1e12) return `${(v / 1e12).toFixed(1)} trillion`;
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)} billion`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)} million`;
+  return v.toLocaleString("en-US");
+}
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v * 1.04) return m * p; return 10 * p; }
+const tip = $("tooltip");
+function showTip(html, ev) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight; let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14; if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+const row = (a, b) => `<div class="row"><span>${a}</span><b class="num">${b}</b></div>`;
+// per method: customer -> {pos, arrive, start, late} in the replay
+MS.forEach(m => {
+  m.visit = {};
+  for (const st of m.trace.stops) if (st.k > 0) m.visit[m.order[st.k - 1]] = { pos: st.k, arrive: st.arrive, start: st.start, late: st.late };
+});
+const REP = R ? Object.fromEntries(R.rows.map(r => [r.key, r])) : {};
+
+// ------------------------------------------------------------------ text
+$("trip-line").textContent = `Held-out instance ${M.instance} · ${M.n} deliveries · ${bigNum(M.perms)} possible orders · ${M.rules_label}`;
+$("intro").innerHTML =
+  `A truck leaves the depot (D) and must serve ${M.n} customers, each within a delivery window. Phase A asked how to drive a given order. ` +
+  `Here the planner also chooses the <b>order</b>, which makes the problem NP-hard: ${bigNum(M.perms)} possible orders. ` +
+  `Every method below picks an order; each order is then driven by the same US rule-following driver and scored on the Phase A cost ` +
+  `(time $${M.time_cost}/h + distance $${M.km_cost}/km + late deliveries $${M.late_cost[0]} + $${M.late_cost[1]}/h + expected crash cost), ` +
+  `averaged over ${M.runs} draws of travel-time luck, the same draws for every order. ` +
+  `The windows are drawn at random and often cannot all be met, so even the best order is late somewhere. ` +
+  `Gaps are against ${esc(M.ref_word)}${M.n <= 8 ? " (found by trying every order)" : " (the cheapest route any method found for this instance, here or in the report)"}.`;
+$("group-legend").innerHTML = Object.entries(D.groups).filter(([g]) => MS.some(m => m.group === g))
+  .map(([g, l]) => `<span class="k"><span class="sw" style="background:${gcol(g)};border-radius:50%"></span>${esc(l)}</span>`).join("");
+$("short").innerHTML = "<b>Short answer:</b> learning helps most as a starting point for search. Learned starts + local search is the best method we tested, " +
+  "far ahead of a dispatcher's rule and the PyVRP solver; against the same search from random starts it is about as good, and faster.";
+$("verdict").innerHTML = D.verdict.map(s => `<li>${s}</li>`).join("");
+
+// ------------------------------------------------------------------ scenario form
+(function scenario() {
+  const C = D.catalog, live = !!M.live;
+  const perms = n => { let p = 1; for (let k = 2; k <= n; k++) p *= k; return p; };
+  $("f-n").innerHTML = C.sizes.map(n => `<option value="${n}"${n === M.n ? " selected" : ""}>${n} stops (${n <= 8 ? "exact optimum known" : bigNum(perms(n)) + " orders"})</option>`).join("");
+  let o = ""; for (let k = 0; k < C.instances; k++) o += `<option value="${k}"${k === M.instance ? " selected" : ""}>Instance ${k}</option>`;
+  $("f-inst").innerHTML = o;
+  $("dice").addEventListener("click", () => { $("f-inst").value = Math.floor(Math.random() * C.instances); });
+  const notes = [];
+  if (R && R.picks && R.picks.learned_best != null) {
+    const link = (k, t) => live ? `<a href="/phaseb?n=${M.n}&instance=${k}">${t}</a>` : t;
+    notes.push(`Worth a look at this size: ${link(R.picks.learned_best, `instance ${R.picks.learned_best}`)} (learned starts beat random starts by ${R.picks.learned_best_pct.toFixed(1)}%) and ` +
+      `${link(R.picks.random_best, `instance ${R.picks.random_best}`)} (random starts beat learned starts by ${R.picks.random_best_pct.toFixed(1)}%).`);
+  }
+  notes.push(`The routing networks were trained under US rules on random instances; these ${C.instances} per size were never seen in training (the report's Table 7).`);
+  if (!live) {
+    $("scn").querySelectorAll("select, button").forEach(e => { e.disabled = true; });
+    notes.unshift(`This page shows one saved instance. Run <code>python demo.py --phaseb</code> to pick another one and rerun.`);
+  } else {
+    $("tabs").hidden = false;
+    $("scn").addEventListener("submit", () => {
+      const n = +$("f-n").value;
+      $("busy-text").textContent = `Running every routing method on this instance, then driving each order ${M.runs} times. ` +
+        (n <= 7 ? "About 5 seconds." : n <= 10 ? "About 5–10 seconds." : "About 15–30 seconds.");
+      $("busy").classList.add("on"); $("run").disabled = true;
+    });
+    $("tab-a").addEventListener("click", () => { $("busy-text").textContent = "Loading Phase A."; $("busy").classList.add("on"); });
+    addEventListener("pageshow", () => { $("busy").classList.remove("on"); $("run").disabled = false; });
+  }
+  $("scn-note").innerHTML = notes.join(" ");
+})();
+
+// ------------------------------------------------------------------ route maps
+function mapSVG(m, i) {
+  const W = 240, P = 15, sc = v => P + (W - 2 * P) * v / M.side_km;
+  const X = k => sc(S[k].x), Y = k => W - sc(S[k].y);
+  const path = [0, ...m.order];
+  let s = `<svg class="pmap" viewBox="0 0 ${W} ${W}" role="img" aria-label="${esc(m.label)}: route on the map">`;
+  s += `<rect class="bg" x="0" y="0" width="${W}" height="${W}" rx="8"/>`;
+  for (let a = 0; a < path.length - 1; a++) {
+    const x1 = X(path[a]), y1 = Y(path[a]), x2 = X(path[a + 1]), y2 = Y(path[a + 1]);
+    s += `<line class="seg" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" style="stroke:${gcol(m.group)}"/>`;
+    const L = Math.hypot(x2 - x1, y2 - y1);
+    if (L > 30) {
+      const f = 0.55, mx = x1 + (x2 - x1) * f, my = y1 + (y2 - y1) * f, deg = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      s += `<path class="arr" d="M-4,-4 L4,0 L-4,4 z" transform="translate(${mx.toFixed(1)},${my.toFixed(1)}) rotate(${deg.toFixed(1)})" style="fill:${gcol(m.group)}"/>`;
+    }
+  }
+  s += `<rect class="depot" x="${(X(0) - 8).toFixed(1)}" y="${(Y(0) - 8).toFixed(1)}" width="16" height="16" rx="3" data-m="${i}" data-k="0"/>`;
+  s += `<text class="did" x="${X(0).toFixed(1)}" y="${(Y(0) + 3.5).toFixed(1)}" text-anchor="middle">D</text>`;
+  for (let k = 1; k < S.length; k++) {
+    const v = m.visit[k], late = v && v.late > 0.01;
+    s += `<circle class="stop${late ? " late" : ""}" cx="${X(k).toFixed(1)}" cy="${Y(k).toFixed(1)}" r="8.5" data-m="${i}" data-k="${k}"/>`;
+    s += `<text class="sid" x="${X(k).toFixed(1)}" y="${(Y(k) + 3.5).toFixed(1)}" text-anchor="middle">${k}</text>`;
+  }
+  return s + `</svg>`;
+}
+function buildMaps() {
+  $("maps-sub").textContent = `Sorted from cheapest to dearest. Customers are numbered the same in every panel; the arrows give the order. ` +
+    `Red: delivered late in the replay below. The map is a ${M.side_km.toLocaleString("en-US")} km square; roads run about 20% longer than the straight lines.`;
+  $("maps").innerHTML = MS.map((m, i) => `
+    <div class="pm${m.ours ? " ours" : ""}">
+      <div class="pm-head">
+        <span class="rank">${i + 1}</span>
+        <div><div class="pm-title">${esc(m.label.replace(" (ours)", "").replace(" (learned)", ""))}${m.ours ? '<span class="ours-tag">ours</span>' : ""}</div>
+          <div class="pm-kind"><span class="sw" style="background:${gcol(m.group)}"></span>${esc(m.group_label)}</div></div>
+        <div class="pm-gap ${gapCls(m.gap)}">${gapText(m.gap)}<small>${isOpt(m.gap) ? "" : "vs " + (M.n <= 8 ? "optimum" : "best")}</small></div>
+      </div>
+      ${mapSVG(m, i)}
+      <div class="pm-foot"><span><b>${money(m.cost)}</b> mean cost</span><span>${m.late > 0.01 ? `late ${m.late.toFixed(1)} h in total` : "all on time"} · ${m.seconds < 0.01 ? "<0.01" : m.seconds.toFixed(2)} s</span></div>
+      <div class="pm-order">D → ${m.order.join(" → ")}</div>
+    </div>`).join("");
+  $("maps").addEventListener("mousemove", ev => {
+    const el = ev.target.closest && ev.target.closest("[data-k]");
+    if (!el) { hideTip(); return; }
+    const m = MS[+el.dataset.m], k = +el.dataset.k, st = S[k];
+    if (k === 0) { showTip(`<div class="tt-title">Depot</div>${row("Loading", fmtH(st.service))}${row("Leaves after", fmtClock(st.open))}`, ev); return; }
+    const v = m.visit[k];
+    showTip(`<div class="tt-title">Customer ${k}</div>${row("Window", winText(st))}${row("Unloading", fmtH(st.service))}` +
+      (v ? row(`In ${esc(m.label.replace(" (ours)", ""))}`, `stop ${v.pos} of ${M.n}`) + (v.arrive != null ? row("Arrives", fmtClock(v.arrive)) : "") +
+           row("Served", fmtClock(v.start)) + row("Late", v.late > 0.01 ? fmtH(v.late) : "no") : ""), ev);
+  });
+  $("maps").addEventListener("mouseleave", hideTip);
+}
+
+// ------------------------------------------------------------------ gap chart
+function buildGap() {
+  const ref = M.n <= 8 ? "the optimum" : "the best known route";
+  $("gap-title").textContent = `How far each order is from ${ref}`;
+  $("gap-sub").textContent = `Bars: this instance (mean of ${M.runs} runs). Diamonds: the average over the report's ${R ? R.instances : 30} held-out instances with ${M.n} deliveries.`;
+  $("gap-legend").innerHTML = `<span class="k"><span class="sw" style="background:var(--text-tertiary)"></span>This instance</span>` +
+    (R ? `<span class="k"><svg width="12" height="12"><path d="M6 1 L11 6 L6 11 L1 6 z" style="fill:var(--text-primary)"/></svg>Average over ${R.instances} instances</span>` : "");
+  const host = $("chart-gap"); const W = Math.max(300, host.clientWidth), narrow = W < 640;
+  const rowH = 30, mt = 6, mb = 26, ml = narrow ? 150 : 250, mr = narrow ? 62 : 150, H = mt + MS.length * rowH + mb;
+  const short = l => narrow && l.length > 18 ? l.slice(0, 17) + "…" : l;
+  const vals = MS.flatMap(m => [m.gap, REP[m.key] ? REP[m.key].gap : 0]).filter(v => isFinite(v)).sort((a, b) => a - b);
+  const second = vals.length > 2 ? vals[vals.length - 3] : vals[vals.length - 1];
+  const cap = niceMax(Math.max(5, Math.min(vals[vals.length - 1], second * 1.15)));
+  const lo = Math.min(0, ...vals);
+  const x = v => ml + (W - ml - mr) * (Math.min(v, cap) - lo) / (cap - lo);
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Gap to the reference per method">`;
+  const maxTicks = (W - ml - mr) < 260 ? 2 : 5;
+  const step = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200].find(st => cap / st <= maxTicks) || 250;
+  for (let v = 0; v <= cap + 1e-9; v += step) s += `<line class="gridline" x1="${x(v)}" x2="${x(v)}" y1="${mt}" y2="${H - mb}"/><g class="tick"><text x="${x(v)}" y="${H - 8}" text-anchor="middle">${v === 0 ? "0" : "+" + v + "%"}</text></g>`;
+  s += `<line x1="${x(0)}" x2="${x(0)}" y1="${mt - 2}" y2="${H - mb}" style="stroke:var(--text-tertiary)"/>`;
+  MS.forEach((m, k) => {
+    const yc = mt + k * rowH + rowH / 2, bh = 14;
+    s += `<circle cx="10" cy="${yc}" r="4.5" style="fill:${gcol(m.group)}"/><text class="rowlabel" x="22" y="${yc + 4}"${m.ours ? ' style="font-weight:750"' : ""}>${esc(short(m.label))}</text>`;
+    const g = Math.max(0, m.gap), x0 = x(Math.min(0, m.gap)), x1 = x(g);
+    if (Math.abs(m.gap) > 0.01) s += `<rect x="${x0}" y="${yc - bh / 2}" width="${Math.max(1.5, x1 - x0)}" height="${bh}" rx="3" style="fill:${gcol(m.group)}"/>`;
+    else s += `<rect x="${x(0)}" y="${yc - bh / 2}" width="2" height="${bh}" style="fill:${gcol(m.group)}"/>`;
+    if (m.gap > cap) s += `<path d="M${x(cap) - 4} ${yc - bh / 2 - 1} l5 ${bh / 2 + 1} l-5 ${bh / 2 + 1}" style="stroke:var(--surface-1);stroke-width:2;fill:none"/>`;
+    const r = REP[m.key];
+    if (r) { const xr = x(Math.max(lo, r.gap)); s += `<path d="M${xr} ${yc - 6} L${xr + 6} ${yc} L${xr} ${yc + 6} L${xr - 6} ${yc} z" style="fill:var(--text-primary);stroke:var(--surface-1);stroke-width:1.5"><title>Average over ${R.instances} instances: +${r.gap.toFixed(2)}%</title></path>`; }
+    s += `<text class="rowsub num" x="${W - mr + 10}" y="${yc + 4}" style="fill:var(--text-primary);font-weight:600">${isOpt(m.gap) ? refShort : (m.gap > 0 ? "+" : "") + m.gap.toFixed(1) + "%"}</text>`;
+    if (r && !narrow) s += `<text class="rowsub num" x="${W - mr + 78}" y="${yc + 4}">avg +${r.gap.toFixed(r.gap < 10 ? 1 : 0)}%</text>`;
+  });
+  host.innerHTML = s + `</svg>`;
+}
+
+// ------------------------------------------------------------------ timeline
+function nightBands(a, b) {
+  const out = [];
+  for (let d = Math.floor(a / 24) - 1; d * 24 < b + 24; d++) {
+    const lo = Math.max(a, d * 24 + M.night_start), hi = Math.min(b, (d + 1) * 24 + M.night_end);
+    if (hi > lo) out.push([lo, hi]);
+  }
+  return out;
+}
+function timeTicks(a, b, W) {
+  const span = b - a, target = Math.max(3, Math.floor(W / 100));
+  const step = [1, 2, 3, 4, 6, 12, 24, 48, 96].find(s => span / s <= target) || 96;
+  const out = []; for (let t = Math.ceil(a / step) * step; t <= b + 1e-9; t += step) out.push(t);
+  return out;
+}
+function merged(blocks) {
+  const out = [];
+  for (const b of blocks) {
+    const last = out[out.length - 1];
+    if (last && last[2] === b[2] && Math.abs(last[1] - b[0]) < 1e-6) { last[1] = b[1]; last[8] = Math.max(last[8], b[6]); }
+    else out.push([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[6]]);
+  }
+  return out;
+}
+function buildGantt() {
+  MS.forEach(m => { m.mblocks = m.mblocks || merged(m.trace.blocks); });
+  $("act-legend").innerHTML = [[4, "Rest"], [3, "Break"], [1, "Unloading"], [2, "Waiting"]].map(([k, l]) =>
+    `<span class="k"><span class="sw" style="background:var(${ACT_VAR[k]})"></span>${l}</span>`).join("") +
+    `<span class="k"><span class="sw" style="background:var(--text-tertiary)"></span>Driving (method color)</span>` +
+    `<span class="k"><span class="sw" style="background:var(--night);outline:1px solid var(--border)"></span>Night</span>`;
+  const host = $("chart-gantt"); const W = Math.max(300, host.clientWidth), narrow = W < 640;
+  const tStart = Math.min(...MS.map(m => m.trace.t_start));
+  const ends = MS.map(m => m.trace.t_end).sort((a, b) => a - b);
+  const med = ends[Math.floor(ends.length / 2)];
+  const tEnd = Math.max(...S.slice(1).map(s => s.close || 0).filter(v => v < med * 1.5), Math.min(ends[ends.length - 1], tStart + (med - tStart) * 1.6));
+  const ml = narrow ? 112 : 170, mr = 14, rowH = 24, gap = 10, laneH = 9, maxLab = narrow ? 13 : 22;
+  // windows: pack into lanes
+  const lanes = [];
+  const wins = S.slice(1).map((s, j) => ({ k: j + 1, a: s.open, b: s.close == null ? tEnd : Math.min(s.close, tEnd) })).sort((p, q) => p.a - q.a);
+  const x = t => ml + (W - ml - mr) * (Math.min(t, tEnd) - tStart) / (tEnd - tStart);
+  for (const w of wins) {
+    let l = lanes.findIndex(end => x(w.a) > end + 18);
+    if (l < 0) { l = lanes.length; lanes.push(0); }
+    lanes[l] = x(w.b); w.lane = l;
+  }
+  const top = 6, winH = lanes.length * (laneH + 3), y0 = top + winH + 14, mb = 26;
+  const H = y0 + MS.length * (rowH + gap) - gap + mb + 4;
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Activity timeline of every order">`;
+  s += nightBands(tStart, tEnd).map(([a, b]) => `<rect class="nightband" x="${x(a)}" y="${top}" width="${x(b) - x(a)}" height="${H - top - mb}"/>`).join("");
+  s += `<g class="axis">` + timeTicks(tStart, tEnd, W - ml - mr).map(t => `<line class="gridline" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${H - mb}"/><text x="${x(t)}" y="${H - 8}" text-anchor="middle">${fmtClock(t, true)}</text>`).join("") + `</g>`;
+  s += `<text class="rowsub" x="${ml - 10}" y="${top + winH / 2 + 4}" text-anchor="end">Windows</text>`;
+  for (const w of wins) {
+    if (w.b <= tStart) continue;
+    const yy = top + w.lane * (laneH + 3);
+    s += `<g data-w="${w.k}"><rect class="win-rect" x="${x(Math.max(w.a, tStart))}" y="${yy}" width="${Math.max(3, x(w.b) - x(Math.max(w.a, tStart)))}" height="${laneH}" rx="3"/>` +
+         `<text class="vid" x="${x(Math.max(w.a, tStart)) - 3}" y="${yy + laneH - 1}" text-anchor="end">${w.k}</text></g>`;
+  }
+  MS.forEach((m, i) => {
+    const yr = y0 + i * (rowH + gap);
+    s += `<circle cx="10" cy="${yr + rowH / 2}" r="4.5" style="fill:${gcol(m.group)}"/>`;
+    const lab = m.label.replace(" (ours)", "").replace(" (learned)", "");
+    s += `<text class="rowlabel" x="20" y="${yr + rowH / 2 + 4}"${m.ours ? ' style="font-weight:750"' : ""}>${esc(lab.length > maxLab ? lab.slice(0, maxLab - 1) + "…" : lab)}</text>`;
+    m.mblocks.forEach((b, j) => {
+      if (b[0] >= tEnd) return;
+      const w = Math.max(0.6, x(b[1]) - x(b[0]));
+      s += `<rect class="blk" data-i="${i}" data-j="${j}" x="${x(b[0])}" y="${yr}" width="${w}" height="${rowH}" style="fill:${b[2] === 0 ? gcol(m.group) : `var(${ACT_VAR[b[2]]})`}"/>`;
+    });
+    if (m.trace.t_end > tEnd) s += `<text class="rowsub" x="${W - mr - 2}" y="${yr - 2}" text-anchor="end">continues to ${fmtClock(m.trace.t_end, true)} →</text>`;
+    for (const [k, v] of Object.entries(m.visit)) {
+      if (v.start > tEnd) continue;
+      const cx = x(v.start), late = v.late > 0.01;
+      s += `<g data-i="${i}" data-k="${k}"><circle class="visit${late ? " late" : ""}" cx="${cx}" cy="${yr}" r="7"/><text class="vid" x="${cx}" y="${yr + 3}" text-anchor="middle">${k}</text></g>`;
+    }
+  });
+  host.innerHTML = s + `</svg>`;
+  const svg = host.querySelector("svg");
+  svg.addEventListener("mousemove", ev => {
+    const t = ev.target;
+    const w = t.closest && t.closest("[data-w]");
+    if (w) { const k = +w.dataset.w; showTip(`<div class="tt-title">Customer ${k}: delivery window</div>${row("Opens", fmtClock(S[k].open))}${row("Closes", S[k].close == null ? "never" : fmtClock(S[k].close))}`, ev); return; }
+    const v = t.closest && t.closest("[data-k]");
+    if (v) {
+      const m = MS[+v.dataset.i], k = +v.dataset.k, vi = m.visit[k];
+      showTip(`<div class="tt-title">${esc(m.label)}: customer ${k}</div>${row("Stop", `${vi.pos} of ${M.n}`)}${row("Window", winText(S[k]))}` +
+        (vi.arrive != null ? row("Arrives", fmtClock(vi.arrive)) : "") + row("Served", fmtClock(vi.start)) + row("Late", vi.late > 0.01 ? fmtH(vi.late) : "no"), ev);
+      return;
+    }
+    const r = t.closest && t.closest(".blk");
+    if (!r) { hideTip(); return; }
+    const m = MS[+r.dataset.i], b = m.mblocks[+r.dataset.j];
+    showTip(`<div class="tt-title">${esc(m.label)}</div>${row(KIND[b[2]], fmtH(b[1] - b[0]))}${row("From", fmtClock(b[0]))}${row("To", fmtClock(b[1]))}` +
+      (b[2] === 0 ? row("Highest crash risk", `× ${b[8].toFixed(1)} a rested day driver`) : ""), ev);
+  });
+  svg.addEventListener("mouseleave", hideTip);
+}
+
+// ------------------------------------------------------------------ tables
+function buildTables() {
+  $("table-sub").textContent = `Cost, lateness and crashes: mean over ${M.runs} draws of travel-time luck (the same draws for every order). ` +
+    `Compute time is on this computer${M.live ? ", with the methods running in parallel" : ""}.` + (R ? " The last column is the report's own run of the same method on this instance." : "");
+  const hasRep = !!R;
+  let differs = false;
+  $("table").innerHTML = `<table><thead><tr><th>Method</th><th class="l">Kind</th><th class="l">Order</th><th>Mean cost</th><th>vs. ${M.n <= 8 ? "optimum" : "best known"}</th>` +
+    `<th>Late h</th><th>Crashes / 1,000</th><th>Road km</th><th>Compute s</th>${hasRep ? "<th>Report's run</th>" : ""}</tr></thead><tbody>` +
+    MS.map(m => {
+      let rep = "";
+      if (hasRep) {
+        const r = m.report;
+        if (!r) rep = "<td>—</td>";
+        else if (Math.abs(r.cost - m.cost) < 0.5) rep = `<td class="good">same ✓</td>`;
+        else { differs = true; rep = `<td>${money(r.cost)}*</td>`; }
+      }
+      return `<tr class="${m.ours ? "our-row" : ""}"><td><span class="sw" style="background:${gcol(m.group)}"></span>${esc(m.label)}</td><td class="l">${esc(m.group_label)}</td>` +
+        `<td class="l mono">${m.order.join("-")}</td><td>${money(m.cost)}</td><td>${isOpt(m.gap) ? refShort : (m.gap > 0 ? "+" : "") + m.gap.toFixed(2) + "%"}</td>` +
+        `<td>${m.late.toFixed(2)}</td><td>${m.crash.toFixed(2)}</td><td>${m.km.toLocaleString("en-US")}</td><td>${m.seconds.toFixed(2)}</td>${rep}</tr>`;
+    }).join("") + `</tbody></table>`;
+  const notes = [];
+  if (differs) notes.push("* Differs from the report's run: NeuOpt-lite samples its moves at random and PyVRP stops after 1 second of search, so their routes can change from run to run. Every other method is deterministic and reproduces the report exactly.");
+  if (!M.pyvrp) notes.push("PyVRP is not installed here, so it is left out (<code>pip install pyvrp</code> adds it); its numbers from the report are in the table below.");
+  notes.push(`The learned networks run in ${esc(M.backend)} (exported from the trained PyTorch models; same routes), so no PyTorch is needed.`);
+  $("table-note").innerHTML = notes.join(" ");
+  if (!R) return;
+  $("report-card").hidden = false;
+  $("report-title").textContent = `Across all ${R.instances} held-out instances with ${M.n} deliveries (the report's Table 7)`;
+  $("report-sub").textContent = `From results/phaseb_bench_us.csv. Gap: ${M.n <= 8 ? "above the exact optimum" : "above the best route any method found"}, mean over instances. Bold rows are ours.`;
+  $("report").innerHTML = `<table><thead><tr><th>Method</th><th class="l">Kind</th><th>Mean gap</th><th>Median gap</th><th>Optimal on</th><th>Late h</th><th>Crashes / 1,000</th><th>Compute s</th></tr></thead><tbody>` +
+    R.rows.map(r => `<tr class="${r.ours ? "our-row" : ""}"><td><span class="sw" style="background:${gcol(r.group)}"></span>${esc(r.label)}</td><td class="l">${esc(D.groups[r.group])}</td>` +
+      `<td>${r.key === "optimum" ? "—" : "+" + r.gap.toFixed(2) + "%"}</td><td>${r.key === "optimum" ? "—" : "+" + r.gap_median.toFixed(2) + "%"}</td><td>${r.optimal.toFixed(0)}%</td>` +
+      `<td>${r.late.toFixed(1)}</td><td>${r.crash.toFixed(2)}</td><td>${r.seconds.toFixed(2)}</td></tr>`).join("") + `</tbody></table>`;
+}
+
+$("footer").innerHTML =
+  `<p>Generated by <code>${esc(M.command)}</code> in ${M.seconds} s. Phase A (how to drive a given order) is <code>python demo.py</code>.</p>` +
+  `<p>Rerun the whole benchmark for this size, no PyTorch needed: <code>python scripts/phaseb_bench.py --sizes ${M.n} --instances 30 --backend numpy --out my_bench.csv</code> ` +
+  `(add <code>pip install pyvrp</code> for the PyVRP row). Methods: <code>truckrl/seq_methods.py</code>; networks: <code>truckrl/seq_models.py</code> (PyTorch) and <code>truckrl/seq_numpy.py</code>.</p>`;
+$("theme").addEventListener("click", () => {
+  const root = document.documentElement, cur = root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  root.dataset.theme = cur === "dark" ? "light" : "dark";
+  try { localStorage.setItem("truckrl-theme", root.dataset.theme); } catch (e) { /* no storage */ }
+});
+function layout() { buildGap(); buildGantt(); }
+buildMaps(); buildTables(); layout();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(layout, 150); });
+})();
+</script>
+</body>
+</html>
