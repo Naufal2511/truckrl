@@ -12,6 +12,7 @@ truck/
 # local tool config and internal notes
 .claude/
 docs/research_plan.md
+docs/related_work.md
 # LaTeX build files
 report/*.aux
 report/*.bbl

@@ -1,4 +1,4 @@
-"""The three learned Phase B candidates (compact re-implementations, see docs/related_work.md).
+"""The three learned Phase B candidates (compact re-implementations; sources in the README, §4.2).
 
 1. POMO + PIP   constructor: attention encoder + pointer decoder (Kool et al. 2019), trained
                 with POMO's multi-start shared baseline and 8x symmetry augmentation (Kwon et

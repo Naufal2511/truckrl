@@ -363,8 +363,6 @@ preventative masking (Bi et al. 2024), the construct-and-refine framework CaR (B
 k-opt improver NeuOpt (Ma et al. 2023) address. PyVRP (Wouda et al. 2024), a hybrid genetic search, is the leading
 classical solver for routing with time windows.
 
-The full annotated bibliography, with links, is in [docs/related_work.md](docs/related_work.md).
-
 ---
 
 ## 3 Problem formulation
@@ -1091,7 +1089,6 @@ demo.py            interactive demo (local app; pages truckrl/demo_page.html for
 models/            trained weights used by the demo (numpy .npz): PPO policies and the Phase B routing networks
 data/us_routes.json  the 60 US routes
 data/us_routes_geometry.json  their road shapes (OpenStreetMap via OSRM), for the demo map
-docs/              annotated related work
 results/           CSVs, logs, figures, trip replay page
 tests/             legality, fatigue dynamics, cost accounting, DP sanity, samplers, masks
 ```
@@ -1150,8 +1147,6 @@ tests/             legality, fatigue dynamics, cost accounting, DP sanity, sampl
 - Tesauro, G., Galperin, G. R. (1997). On-line policy improvement using Monte-Carlo search. *NeurIPS 9*.
 - Wouda, N., Lan, L., Kool, W. (2024). PyVRP: a high-performance VRP solver package. *INFORMS Journal on
   Computing* 36(4):943–955.
-
-Further references, with links, are in [docs/related_work.md](docs/related_work.md).
 
 ## Acknowledgements
 
